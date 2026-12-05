@@ -106,7 +106,7 @@ export function Field({ label, children, className }: { label: string; children:
   );
 }
 
-/** System details for the Demo drawer only — never shown on user-facing surfaces. */
+/** System details for the Demo drawer only, never shown on user-facing surfaces. */
 export function SystemInfo({ p }: { p?: Platform }) {
   if (!p) return null;
   return (
@@ -114,7 +114,7 @@ export function SystemInfo({ p }: { p?: Platform }) {
       <dt>Storage</dt>
       <dd className="text-ink">{p.storage}</dd>
       <dt>AI</dt>
-      <dd className="text-ink">{p.gemini ? "Connected" : "Offline — using local rules"}</dd>
+      <dd className="text-ink">{p.gemini ? "Connected" : "Offline, using local rules"}</dd>
       {p.gemini && (
         <>
           <dt>Models</dt>

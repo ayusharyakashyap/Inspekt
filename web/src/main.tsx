@@ -21,7 +21,7 @@ createRoot(document.getElementById("root")!).render(
         <Route path="/ops/:inspectionId" element={<RequireRole roles={["ops", "admin"]}><Ops /></RequireRole>} />
         <Route path="/jobs" element={<RequireRole roles={["worker"]}><MyInspections /></RequireRole>} />
         <Route path="/me" element={<RequireRole roles={["client"]}><MyInspections /></RequireRole>} />
-        {/* Magic links — no login needed, scoped to one inspection by token. */}
+        {/* Magic links, no login needed, scoped to one inspection by token. */}
         <Route path="/walk/:token" element={<Walk />} />
         <Route path="/client/:token" element={<ClientPage />} />
         <Route path="/unit/:token" element={<ClientPage />} />

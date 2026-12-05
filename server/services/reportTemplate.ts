@@ -1,5 +1,5 @@
 /**
- * Inspection record (proof record) — rendered from the event-sourced data, labelled with the engine that wrote the narrative.
+ * Inspection record (proof record), rendered from the event-sourced data, labelled with the engine that wrote the narrative.
  * All numbers are deterministic and only use costs entered by Ops. Each evidence file is listed with its SHA-256.
  */
 import type { Inspection, Finding, Check, EventDoc } from "../types.js";
@@ -20,7 +20,7 @@ export interface RecordMath {
   contract: null | { value: number; retentionPct: number; retention: number; openCost: number; holdback: number; releasable: number };
 }
 
-/** Deterministic, auditable math — identical whichever engine wrote the narrative. */
+/** Deterministic, auditable math, identical whichever engine wrote the narrative. */
 export function computeRecordMath(insp: Inspection, findings: Finding[], at = new Date()): RecordMath {
   const t = insp.template;
   const day = 86_400_000;
@@ -117,7 +117,7 @@ export function renderRecordHtml(opts: {
           <h3>${esc(f.title)}</h3>
           <p class="clause">${esc(f.standardCited ?? "")}</p>
           <p>${esc(f.recordNote ?? "")}</p>
-          <p class="mono">${esc(catLabel(f.category))} · Decision: ${esc(f.decision?.label ?? "Awaiting Ops")}${f.cost ? ` · Cost (Ops): ${money(f.cost.currency, f.cost.amount)}` : ""} · Assessed by: ${esc(f.assessModel ?? f.assessMode ?? "—")}</p>
+          <p class="mono">${esc(catLabel(f.category))} · Decision: ${esc(f.decision?.label ?? "Awaiting Ops")}${f.cost ? ` · Cost (Ops): ${money(f.cost.currency, f.cost.amount)}` : ""} · Assessed by: ${esc(f.assessModel ?? f.assessMode ?? "Not recorded")}</p>
           ${ev}
         </div></div>`;
     })
@@ -127,7 +127,7 @@ export function renderRecordHtml(opts: {
   const firstEv = events[0]?.created_at ?? insp.createdAt;
   const lastEv = events[events.length - 1]?.created_at ?? generatedAt;
 
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(v.reportTitle)} — ${esc(insp.property.name)}</title>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(v.reportTitle)} · ${esc(insp.property.name)}</title>
 <style>
 @page{size:A4;margin:14mm}
 *{box-sizing:border-box}body{font:13px/1.5 Inter,system-ui,sans-serif;color:#0F172A;margin:0;padding:28px;background:#fff}
@@ -157,7 +157,7 @@ table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #E2E8F0;
 ${m.contract ? `<p class="mono">Contract ${money(cur, m.contract.value)} · Holdback = max(${m.contract.retentionPct}% retention ${money(cur, m.contract.retention)}, 1.5 × open Ops-entered cost ${money(cur, m.contract.openCost)}) = <b>${money(cur, m.contract.holdback)}</b> · Releasable ${money(cur, m.contract.releasable)}</p>` : ""}
 <h2>Recommendation</h2><p>${esc(n.recommendation)}</p>
 <h2>Schedule by category</h2><table><tr><th>Category</th><th>Items</th><th>Ops cost</th><th>Open items due by</th><th>Notes</th></tr>
-${m.byCategory.map((c) => `<tr><td>${esc(c.label)}</td><td>${c.count}</td><td>${c.cost ? money(cur, c.cost) : "—"}</td><td class="mono">${c.dueBy ?? "—"}</td><td>${esc(n.category_notes.find((x) => x.category === c.category)?.note ?? "")}</td></tr>`).join("") || `<tr><td colspan="5">Nothing recorded.</td></tr>`}
+${m.byCategory.map((c) => `<tr><td>${esc(c.label)}</td><td>${c.count}</td><td>${c.cost ? money(cur, c.cost) : "Not set"}</td><td class="mono">${c.dueBy ?? "Not set"}</td><td>${esc(n.category_notes.find((x) => x.category === c.category)?.note ?? "")}</td></tr>`).join("") || `<tr><td colspan="5">Nothing recorded.</td></tr>`}
 </table>
 <h2>${esc(v.findings)} register (${findings.length}) · with evidence fingerprints</h2>${rows || "<p>Nothing recorded.</p>"}
 <h2>Passing checks (${passed.length}) & pre-existing conditions acknowledged (${known.length})</h2>

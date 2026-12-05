@@ -108,7 +108,7 @@ const status = await live.waitFor((m) => m.type === "status" && m.mode !== "conn
 ok(!!status, `live session status → ${status?.mode}${status?.reason ? ` (${String(status.reason).slice(0, 60)})` : ""}`);
 const localMode = status?.mode === "local-intent";
 
-console.log("\nwalkthrough loop" + (localMode ? " (local intent engine)" : " (Gemini Live — sending typed turns)"));
+console.log("\nwalkthrough loop" + (localMode ? " (local intent engine)" : " (Gemini Live, sending typed turns)"));
 live.send({ type: "text", text: "Entering Kitchen" });
 ok(!!(await ops.waitFor((m) => m.type === "event" && m.event.event_type === "room_entered", 20000)), "room_entered event broadcast to ops");
 ok(!!(await orgHub.waitFor((m) => m.type === "event" && m.inspectionId === ID, 5000)), "org-level subscriber receives inspection events");

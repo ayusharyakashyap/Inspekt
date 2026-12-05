@@ -24,7 +24,7 @@ export const steering = {
   },
 
   /**
-   * steerInspectorVoice — push an Ops decision straight into the inspector's earbuds.
+   * steerInspectorVoice, push an Ops decision straight into the inspector's earbuds.
    * 1) inject into the active gemini-4-live session (model speaks it), and
    * 2) always fan out a `steer` message to /walk so it can play Web Speech TTS when no live voice is available.
    * Latency is measured until /walk acks playback/receipt.

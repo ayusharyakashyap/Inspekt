@@ -13,7 +13,7 @@ interface AuthCtx {
 
 const Ctx = createContext<AuthCtx | null>(null);
 
-/** Session state from /api/auth/me (HttpOnly cookie — the SPA never sees the token). */
+/** Session state from /api/auth/me (HttpOnly cookie, the SPA never sees the token). */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);

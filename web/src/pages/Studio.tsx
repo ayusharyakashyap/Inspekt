@@ -69,7 +69,7 @@ export default function Studio() {
               <optgroup key={o.id} label={o.name}>
                 {o.inspections.map((i) => (
                   <option key={i.id} value={i.id}>
-                    {i.property.name} — {i.templateName}
+                    {i.property.name} · {i.templateName}
                   </option>
                 ))}
               </optgroup>
@@ -172,7 +172,7 @@ function DemoMenu({ info, busy, onRun, onClose, platform, telemetry }: { info: I
           {timings.map(([label, key]) => (
             <div key={key} className="contents">
               <dt>{label}</dt>
-              <dd className="num font-mono text-ink">{telemetry?.[key] ? `${telemetry[key]!.ms} ms` : "—"}</dd>
+              <dd className="num font-mono text-ink">{telemetry?.[key] ? `${telemetry[key]!.ms} ms` : "None yet"}</dd>
             </div>
           ))}
         </dl>

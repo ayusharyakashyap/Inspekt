@@ -116,7 +116,7 @@ export class PcmPlayer {
   }
 }
 
-/** Web Speech TTS fallback — so the inspector always hears Ops decisions. Resolves when spoken. */
+/** Web Speech TTS fallback, so the inspector always hears Ops decisions. Resolves when spoken. */
 export function speak(text: string): Promise<boolean> {
   return new Promise((resolve) => {
     if (!("speechSynthesis" in window)) return resolve(false);

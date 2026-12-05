@@ -13,6 +13,7 @@ import { hub } from "../hub.js";
 import type { Report, ReportStep } from "../types.js";
 import { logEvent, mustInspection } from "./findingEngine.js";
 import { computeRecordMath, deterministicNarrative, renderRecordHtml, type Narrative } from "./reportTemplate.js";
+import { noDash, NO_DASH_RULE } from "../text.js";
 
 const now = () => new Date().toISOString();
 
@@ -97,6 +98,7 @@ async function runRecord(inspectionId: string, reportId: string, mediaBase: stri
         await push({ kind: "reasoning", title: `Launching managed agent ${config.managedAgent}`, detail: "environment: remote · background: true" });
         const prompt = `You are preparing the "${t.vocabulary.reportTitle}" for a ${t.name} carried out by ${insp.parties.ops}.
 Use the remote sandbox to verify the deterministic figures provided (counts per severity and category, SLA due dates from each severity's slaDays, totals of costs ENTERED BY OPS, and contract holdback if present). Never estimate or invent costs.
+${NO_DASH_RULE}
 Then reply with ONLY a JSON object: {"executive_summary": string, "category_notes": [{"category": string, "note": string}], "recommendation": string, "closing_statement": string}.
 DATA:
 ${JSON.stringify(payload)}`;
@@ -141,7 +143,7 @@ ${JSON.stringify(payload)}`;
         const res = await withTimeout(
           ctx.ai.models.generateContent({
             model: config.opsModel,
-            contents: `Write the narrative sections of a "${t.vocabulary.reportTitle}". Use the deterministic figures exactly; only mention costs that Ops entered; never estimate costs. Data: ${JSON.stringify(payload)}`,
+            contents: `Write the narrative sections of a "${t.vocabulary.reportTitle}". ${NO_DASH_RULE} Use the deterministic figures exactly; only mention costs that Ops entered; never estimate costs. Data: ${JSON.stringify(payload)}`,
             config: { responseMimeType: "application/json", responseSchema: NARRATIVE_SCHEMA, temperature: 0.2 },
           }),
           20_000,
@@ -162,6 +164,7 @@ ${JSON.stringify(payload)}`;
       engineLabel = "Deterministic template (fallback)";
     }
 
+    narrative = noDash(narrative);
     await push({ kind: "math", title: "Deterministic schedule & totals", detail: `${math.findings} items · ${math.open} open · Ops-entered cost ${math.currency} ${math.costTotal}${math.contract ? ` · holdback ${math.currency} ${math.contract.holdback}` : ""}` });
     const generatedAt = new Date(Date.now() + 8 * 3600_000).toISOString(); // SGT display
     const html = renderRecordHtml({ insp, findings, checks, events, math, narrative, mode: mode!, engineLabel, mediaBase, generatedAt });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { Mic, MicOff, Eye, EyeOff, Camera, Radio, Headphones, Loader2, Send, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Mic, MicOff, Eye, EyeOff, Camera, Headphones, Loader2, Send, Keyboard, X } from "lucide-react";
 import { useInspection } from "../lib/useInspection";
 import { wsUrl, isEmbed } from "../lib/api";
 import { MicStreamer, PcmPlayer, speak, startRecognition } from "../lib/audio";
@@ -26,6 +26,8 @@ export default function Walk() {
   const [uploading, setUploading] = useState<string | null>(null);
   const [lastShot, setLastShot] = useState<string | null>(null);
   const [cmd, setCmd] = useState("");
+  const [typing, setTyping] = useState(false);
+  const [roomsOpen, setRoomsOpen] = useState(false);
   const [level, setLevel] = useState(0);
   const [interim, setInterim] = useState("");
 
@@ -42,10 +44,6 @@ export default function Walk() {
   const pendingSteerAck = useRef<string | null>(null);
   const lastUserText = useRef("");
   const opsName = useRef("Ops");
-  const convo = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    convo.current?.scrollTo({ top: convo.current.scrollHeight });
-  }, [lines]);
   modeRef.current = mode;
   mutedRef.current = muted;
   eyesRef.current = eyes;
@@ -72,7 +70,7 @@ export default function Walk() {
         let url = `/api/t/${token}/findings/${findingId}/evidence`;
         if (!findingId) {
           url = `/api/t/${token}/quick-snap`;
-          fd.append("transcript", lastUserText.current || "Quick Snap — flagged by worker");
+          fd.append("transcript", lastUserText.current || "Photo taken by the inspector");
         }
         const r = await fetch(url, { method: "POST", body: fd });
         const j = await r.json();
@@ -103,7 +101,6 @@ export default function Walk() {
 
   const onCaptureRequest = useCallback(
     async (findingId: string, reason: string) => {
-      push("sys", `Photo needed: ${reason}`);
       if (eyesRef.current && (await captureFromCamera(findingId))) return;
       setCaptureFor({ findingId, reason }); // needs a user tap on mobile to open the camera
     },
@@ -303,11 +300,14 @@ export default function Walk() {
   const v = insp?.template.vocabulary;
   const p = state?.progress;
   const activeRoom = insp?.activeRoom;
-  const roomProg = p?.rooms.find((r) => r.room === activeRoom);
-  const undecided = state?.findings.filter((f) => !f.decision).length ?? 0;
 
   opsName.current = v?.ops ?? "Ops";
-  const nFindings = state?.findings.length ?? 0;
+  const enterRoom = (name: string) => {
+    liveWs.current?.send(JSON.stringify({ type: "text", text: `Entering ${name}` }));
+    if (modeRef.current === "gemini-live") push("user", `Entering ${name}`);
+    setRoomsOpen(false);
+  };
+  const recent = lines.filter((l) => l.text.trim()).slice(-3);
 
   /* -------------------------------- UI ---------------------------------- */
 
@@ -315,156 +315,178 @@ export default function Walk() {
     <div className="field relative flex h-full min-h-dvh flex-col overflow-hidden bg-field text-field-ink">
       <input ref={fileInput} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} />
 
-      {/* header */}
-      <header className={cx("flex items-center justify-between gap-2 border-b border-white/10 px-4", embed ? "py-2.5" : "py-3")}>
+      <header className={cx("flex items-center justify-between gap-2 px-4", embed ? "pt-3" : "pt-4")}>
         <Logo dark small />
         <StatusPill mode={mode} muted={muted} started={started} connected={connected} reason={modeReason} />
       </header>
 
-      <div className="px-4 pt-3">
-        <p className="truncate text-xs text-field-ink-2">{insp ? insp.property.name : "Loading…"}</p>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className={cx("rounded-full px-3 py-1 text-sm font-semibold", activeRoom ? "bg-attn-fill text-ink" : "bg-field-3 text-field-ink-2")}>
-            {activeRoom ?? `Say “Entering ${insp?.template.rooms[0]?.name ?? "Kitchen"}” to start`}
-          </span>
-          {roomProg && (
-            <span className="num text-xs text-field-ink-2">
-              {roomProg.passed} passed · {roomProg.findings} {roomProg.findings === 1 ? v?.finding.toLowerCase() : v?.findings.toLowerCase()}
-            </span>
-          )}
-        </div>
-        <div className="no-scrollbar mt-2.5 flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label="Rooms">
-          {insp?.template.rooms.map((r) => (
-            <button
-              key={r.id}
-              disabled={!started}
-              onClick={() => {
-                liveWs.current?.send(JSON.stringify({ type: "text", text: `Entering ${r.name}` }));
-                if (modeRef.current === "gemini-live") push("user", `Entering ${r.name}`);
-              }}
-              aria-pressed={r.name === activeRoom}
-              className={cx(
-                "shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-40",
-                r.name === activeRoom ? "border-attn-fill text-attn-fill" : "border-white/10 text-field-ink-2 hover:border-white/25 hover:text-field-ink",
-              )}
-            >
-              {r.name}
+      {/* Where am I */}
+      <section className="px-4 pt-4">
+        {activeRoom ? (
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm text-field-ink-2">You're in</p>
+              <h1 className="truncate text-2xl font-semibold tracking-tight">{activeRoom}</h1>
+            </div>
+            <button onClick={() => setRoomsOpen(true)} disabled={!started} className="h-10 shrink-0 rounded-xl bg-field-3 px-4 text-sm font-medium disabled:opacity-40">
+              Change
             </button>
-          ))}
-        </div>
-      </div>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-semibold tracking-tight">Which room?</h1>
+              <p className="text-sm text-field-ink-2">Say it, or pick from the list.</p>
+            </div>
+            <button onClick={() => setRoomsOpen(true)} disabled={!started} className="h-10 shrink-0 rounded-xl bg-attn-fill px-4 text-sm font-semibold text-ink disabled:opacity-40">
+              Pick room
+            </button>
+          </div>
+        )}
+      </section>
 
-      {/* Ops message */}
+      {/* Messages that need attention */}
       {steer && (
-        <div role="status" className="enter mx-4 mt-2 flex items-start gap-3 rounded-2xl border border-attn-fill/40 bg-attn-fill/12 px-4 py-3">
-          <Headphones className="mt-0.5 h-5 w-5 shrink-0 text-attn-fill" />
+        <div role="status" className="enter mx-4 mt-4 flex items-start gap-3 rounded-2xl bg-attn-fill px-4 py-3 text-ink">
+          <Headphones className="mt-0.5 h-5 w-5 shrink-0" />
           <div>
-            <p className="text-xs font-medium text-attn-fill">From {v?.ops ?? "Site Ops"}</p>
-            <p className="text-[15px] font-semibold leading-snug text-field-ink">{steer.text}</p>
+            <p className="text-xs font-semibold">From {v?.ops ?? "Site Ops"}</p>
+            <p className="text-base font-semibold leading-snug">{steer.text}</p>
           </div>
         </div>
       )}
-
-      {/* capture request that needs a tap */}
       {captureFor && !uploading && (
-        <button onClick={quickSnap} className="enter mx-4 mt-2 flex items-center gap-3 rounded-2xl bg-crit px-4 py-3 text-left text-white">
-          <Camera className="h-6 w-6 shrink-0" />
-          <span>
-            <span className="block text-[15px] font-semibold">Tap to take the photo</span>
-            <span className="block text-xs text-white/90">{captureFor.reason}</span>
-          </span>
+        <button onClick={quickSnap} className="enter mx-4 mt-4 flex items-center gap-3 rounded-2xl bg-crit px-4 py-4 text-left text-white">
+          <Camera className="h-7 w-7 shrink-0" />
+          <span className="text-lg font-semibold">Tap to take the photo</span>
         </button>
       )}
       {uploading && (
-        <div className="mx-4 mt-2 flex items-center gap-2 rounded-xl bg-field-2 px-4 py-2.5 text-sm text-field-ink-2">
+        <p className="mx-4 mt-4 flex items-center gap-2 text-sm text-field-ink-2">
           <Loader2 className="h-4 w-4 animate-spin" /> {uploading}
-        </div>
+        </p>
       )}
 
-      {/* camera / listening */}
-      <div className="relative mx-4 mt-3 overflow-hidden rounded-2xl border border-white/10 bg-field-2" style={{ minHeight: embed ? 150 : 190 }}>
-        <video ref={video} className={cx("h-full w-full object-cover", !eyes && "hidden")} style={{ maxHeight: embed ? 220 : 300 }} />
-        {eyes ? (
+      {/* Middle: camera, or how-to before starting, or the listening state */}
+      <div className="flex min-h-0 flex-1 flex-col px-4 pt-4">
+        <div className={cx("relative overflow-hidden rounded-2xl", eyes ? "bg-black" : "hidden")}>
+          <video ref={video} className="w-full object-cover" style={{ maxHeight: embed ? 260 : 360 }} />
           <span className="absolute left-2 top-2 flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-xs font-medium text-white">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-crit" /> Live camera
+            <span className="h-2 w-2 rounded-full bg-crit" /> Camera on
           </span>
+        </div>
+
+        {!started ? (
+          <ol className="space-y-4 py-2">
+            {[
+              ["Say the room you're in", `“Entering ${insp?.template.rooms[1]?.name ?? "Kitchen"}”`],
+              ["Say what you see", "“Hinges are fine” or “gap at the backsplash”"],
+              ["Need a photo? Say “snap this”", "or tap Take photo"],
+            ].map(([title, eg], i) => (
+              <li key={title} className="flex gap-3">
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-field-3 text-sm font-semibold">{i + 1}</span>
+                <span>
+                  <span className="block text-base font-medium">{title}</span>
+                  <span className="block text-sm text-field-ink-2">{eg}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
         ) : (
-          <div className="grid h-full place-items-center py-6">
-            <div className="relative grid h-24 w-24 place-items-center">
-              {started && !muted && mode !== "offline" && <span className="pulse-ring absolute inset-0 rounded-full bg-attn-fill/30" />}
-              <div className="relative grid h-20 w-20 place-items-center rounded-full bg-field-3" style={{ boxShadow: `0 0 0 ${Math.min(14, level * 60)}px rgba(245,158,11,0.14)` }}>
-                {muted ? <MicOff className="h-8 w-8 text-field-ink-2" /> : <Radio className="h-8 w-8 text-attn-fill" />}
+          !eyes && (
+            <div className="grid flex-1 place-items-center py-4">
+              <div className="relative grid h-28 w-28 place-items-center">
+                {!muted && mode !== "offline" && <span className="pulse-ring absolute inset-0 rounded-full bg-attn-fill/30" />}
+                <div className="relative grid h-24 w-24 place-items-center rounded-full bg-field-3" style={{ boxShadow: `0 0 0 ${Math.min(16, level * 70)}px rgba(245,158,11,0.14)` }}>
+                  {muted ? <MicOff className="h-9 w-9 text-field-ink-2" /> : <Mic className="h-9 w-9 text-attn-fill" />}
+                </div>
               </div>
             </div>
-            <p className="mt-2 text-center text-sm text-field-ink-2">
-              {!started ? "Tap Start, then talk as you walk" : muted ? "Paused. Tap Resume when you're ready." : mode === "offline" || mode === "connecting" ? "Connecting…" : "Listening"}
-            </p>
-            {interim && <p className="mt-1 max-w-[90%] truncate text-center text-sm text-field-ink-2">“{interim}”</p>}
+          )
+        )}
+
+        {/* Last few things said, newest biggest */}
+        {started && (
+          <div className="mt-auto space-y-1.5 pb-3 pt-3" aria-live="polite">
+            {interim && <p className="text-sm italic text-field-ink-2">“{interim}”</p>}
+            {recent.map((l, i) => (
+              <p
+                key={l.id}
+                className={cx(
+                  "leading-snug",
+                  i === recent.length - 1 ? "text-base" : "text-sm text-field-ink-2",
+                  i === recent.length - 1 && (l.role === "tool" ? "font-medium text-[#6ee7b7]" : l.role === "user" ? "text-field-ink-2" : "text-field-ink"),
+                )}
+              >
+                {l.role === "user" ? `You: ${l.text}` : l.text}
+              </p>
+            ))}
+            {!recent.length && <p className="text-base text-field-ink-2">{muted ? "Paused" : "Listening. Just talk as you walk."}</p>}
           </div>
         )}
-        {lastShot && <img src={lastShot} alt="Last photo taken" className="absolute bottom-2 right-2 h-14 w-20 rounded-md border border-white/30 object-cover" />}
+
+        {started && typing && (
+          <form onSubmit={(e) => (e.preventDefault(), sendCmd())} className="mb-3 flex gap-2">
+            <input
+              autoFocus
+              value={cmd}
+              onChange={(e) => setCmd(e.target.value)}
+              placeholder="Type what you see"
+              aria-label="Type what you see"
+              className="h-11 min-w-0 flex-1 rounded-xl bg-field-2 px-3 text-base text-field-ink placeholder:text-field-ink-2 ring-1 ring-white/10 focus:outline-none focus:ring-attn-fill"
+            />
+            <button aria-label="Send" className="grid h-11 w-11 place-items-center rounded-xl bg-field-3">
+              <Send className="h-5 w-5" />
+            </button>
+          </form>
+        )}
       </div>
 
-      {/* conversation */}
-      <div ref={convo} className="no-scrollbar mx-4 mt-3 flex-1 space-y-1.5 overflow-y-auto scroll-smooth pb-2" aria-live="polite">
-        {lines.slice(-14).map((l) => (
-          <div key={l.id} className={cx("flex", l.role === "user" ? "justify-end" : "justify-start")}>
-            <div
-              className={cx(
-                "max-w-[88%] rounded-2xl px-3 py-1.5 text-sm leading-snug",
-                l.role === "user" && "bg-field-3 text-field-ink",
-                l.role === "model" && "bg-attn-fill/15 text-field-ink",
-                l.role === "tool" && "flex items-center gap-1.5 bg-transparent px-0 text-xs font-medium text-[#6ee7b7]",
-                l.role === "sys" && "bg-transparent px-0 text-xs text-field-ink-2",
-              )}
-            >
-              {l.role === "tool" && <CheckCircle2 className="h-3.5 w-3.5" />}
-              {l.text}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* type instead of speaking */}
-      {started && (
-        <form onSubmit={(e) => (e.preventDefault(), sendCmd())} className="mx-4 mb-2 flex gap-2">
-          <input
-            value={cmd}
-            onChange={(e) => setCmd(e.target.value)}
-            placeholder={`Type instead, e.g. “chip on the ${insp?.template.rooms[1]?.name.toLowerCase() ?? "kitchen"} tile”`}
-            aria-label="Type a command"
-            className="h-10 min-w-0 flex-1 rounded-xl border border-white/10 bg-field-2 px-3 text-sm text-field-ink placeholder:text-field-ink-2 focus:border-attn-fill focus:outline-none"
-          />
-          <button aria-label="Send" className="grid h-10 w-10 place-items-center rounded-xl bg-field-3 text-field-ink hover:bg-white/15">
-            <Send className="h-4 w-4" />
-          </button>
-        </form>
-      )}
-
-      {/* thumb controls */}
-      <div className="grid grid-cols-3 gap-2 border-t border-white/10 bg-field-2 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-3">
+      {/* Controls */}
+      <div className="border-t border-white/10 bg-field-2 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-3">
         {!started ? (
-          <button onClick={start} className="col-span-3 flex h-16 items-center justify-center gap-2 rounded-2xl bg-attn-fill text-lg font-semibold text-ink transition-transform active:scale-[0.98]">
-            <Mic className="h-6 w-6" /> Start walkthrough
+          <button onClick={start} className="flex h-16 w-full items-center justify-center gap-2 rounded-2xl bg-attn-fill text-lg font-semibold text-ink transition-transform active:scale-[0.98]">
+            <Mic className="h-6 w-6" /> Start
           </button>
         ) : (
           <>
-            <BigBtn on={!muted} onClick={toggleMute} icon={muted ? MicOff : Mic} label={muted ? "Resume" : "Hold on"} tone="attn" />
-            <BigBtn on={eyes} onClick={() => void toggleEyes()} icon={eyes ? Eye : EyeOff} label={eyes ? "Camera on" : "Camera off"} tone="light" />
-            <BigBtn on onClick={quickSnap} icon={Camera} label="Quick Snap" tone="crit" />
+            <div className="grid grid-cols-3 gap-2">
+              <BigBtn on={muted} onClick={toggleMute} icon={muted ? Mic : MicOff} label={muted ? "Resume" : "Pause"} tone="attn" />
+              <BigBtn on={eyes} onClick={() => void toggleEyes()} icon={eyes ? EyeOff : Eye} label={eyes ? "Camera off" : "Camera"} tone="light" />
+              <BigBtn on onClick={quickSnap} icon={Camera} label="Take photo" tone="crit" />
+            </div>
+            <button onClick={() => setTyping((t) => !t)} className="mx-auto mt-2 flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-field-ink-2 hover:text-field-ink">
+              <Keyboard className="h-4 w-4" /> {typing ? "Hide keyboard" : "Type instead"}
+            </button>
           </>
         )}
       </div>
-      {started && (
-        <div className="num flex justify-between bg-field-2 px-4 pb-2.5 text-xs text-field-ink-2">
-          <span className="flex items-center gap-1.5">
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            {p?.totals.checks ?? 0} passed · {p?.totals.known ?? 0} on record
-          </span>
-          <span className="flex items-center gap-1.5">
-            <AlertTriangle className="h-3.5 w-3.5" />
-            {nFindings} {(nFindings === 1 ? v?.finding : v?.findings)?.toLowerCase() ?? "findings"} · {undecided} awaiting {v?.ops ?? "Ops"}
-          </span>
+
+      {/* Room list */}
+      {roomsOpen && (
+        <div className="fixed inset-0 z-30 flex flex-col justify-end bg-black/50" onClick={() => setRoomsOpen(false)}>
+          <div role="dialog" aria-label="Pick a room" className="enter max-h-[75%] overflow-y-auto rounded-t-3xl bg-field-2 px-4 pb-[max(env(safe-area-inset-bottom),16px)] pt-4" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-lg font-semibold">Pick a room</h2>
+              <button onClick={() => setRoomsOpen(false)} aria-label="Close" className="rounded-lg p-2 text-field-ink-2 hover:text-field-ink">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <ul className="divide-y divide-white/10">
+              {insp?.template.rooms.map((r) => {
+                const pr = p?.rooms.find((x) => x.room === r.name);
+                const here = r.name === activeRoom;
+                return (
+                  <li key={r.id}>
+                    <button onClick={() => enterRoom(r.name)} className="flex h-14 w-full items-center justify-between gap-3 text-left">
+                      <span className={cx("text-base", here ? "font-semibold text-attn-fill" : "text-field-ink")}>{r.name}</span>
+                      <span className="text-sm text-field-ink-2">{here ? "You're here" : pr?.pct ? "Started" : ""}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         </div>
       )}
     </div>

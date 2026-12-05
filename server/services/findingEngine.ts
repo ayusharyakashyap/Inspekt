@@ -279,7 +279,7 @@ export async function decide(inspectionId: string, findingId: string, type: stri
   return { finding, already_decided: false, steer };
 }
 
-/** Costs are entered by Ops only — the AI never estimates them. */
+/** Costs are entered by Ops only, the AI never estimates them. */
 export async function setCost(inspectionId: string, findingId: string, args: { amount: number | null; note?: string; by?: string }) {
   const insp = await mustInspection(inspectionId);
   const cost: CostEntry | null = args.amount == null ? null : { amount: args.amount, currency: insp.currency, note: args.note, by: args.by ?? insp.template.vocabulary.ops, at: now() };

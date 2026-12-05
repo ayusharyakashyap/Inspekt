@@ -21,7 +21,7 @@ function describe(e: EventDoc, insp?: Inspection): Line | null {
     case "check_passed":
       return { text: `Passed in ${e.room}: ${p.item}`, tone: "ok" };
     case "known_condition_acknowledged":
-      return { text: `${p.knownConditionId} already on record — ${p.description}`, tone: "neutral" };
+      return { text: `${p.knownConditionId} already on record: ${p.description}`, tone: "neutral" };
     case "finding_opened":
       return { text: `${p.ref} raised in ${e.room}: ${p.description}`, tone: "crit" };
     case "evidence_uploaded": {
@@ -29,7 +29,7 @@ function describe(e: EventDoc, insp?: Inspection): Line | null {
       return { text: `${kinds.includes("clip") ? "Photo and clip" : "Photo"} added to ${p.ref ?? "finding"}`, tone: "neutral" };
     }
     case "finding_assessed":
-      return { text: `${p.ref ?? "Finding"} reviewed — ${sevLabel(p.severity)}`, tone: "neutral" };
+      return { text: `${p.ref ?? "Finding"} reviewed as ${sevLabel(p.severity).toLowerCase()}`, tone: "neutral" };
     case "assessment_failed":
       return { text: "A photo couldn't be reviewed automatically", tone: "attn" };
     case "ops_decision":
@@ -41,7 +41,7 @@ function describe(e: EventDoc, insp?: Inspection): Line | null {
     case "record_generated":
       return { text: `${v?.reportTitle ?? "Record"} generated`, tone: "ok" };
     case "record_failed":
-      return { text: "Record generation failed — try again", tone: "attn" };
+      return { text: "Record generation failed. Try again.", tone: "attn" };
     case "room_not_found":
       return { text: `Didn't recognise the room “${p.input}”`, tone: "attn" };
     case "utterance_unparsed":

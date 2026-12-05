@@ -264,7 +264,7 @@ export class LocalStore implements DataStore {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Firestore (ADC — zero credentials in code)                                  */
+/* Firestore (ADC, zero credentials in code)                                  */
 /*   orgs/{id} · properties/{id} · templates/{id}                              */
 /*   inspections/{id}/{findings,checks,events,reports}/{docId}                 */
 /* -------------------------------------------------------------------------- */

@@ -8,7 +8,7 @@
  *                                                                       ├─ EventDoc (append-only)
  *                                                                       └─ Report
  *
- * Nothing in the code knows about BTOs, movers or tenancies — that all lives in template data (server/seed.ts).
+ * Nothing in the code knows about BTOs, movers or tenancies, that all lives in template data (server/seed.ts).
  */
 
 /** worker = on-site (inspector, agent, crew lead) · ops = the company's back office · client = homeowner / tenant / customer · admin = demo judge (all orgs). */
@@ -162,13 +162,13 @@ export interface Inspection {
   parties: { worker: string; ops: string; client: string };
   status: "scheduled" | "in_progress" | "completed";
   scheduledFor: string;
-  /** Frozen copy of the template at creation — the record shows exactly which standard was applied. */
+  /** Frozen copy of the template at creation, the record shows exactly which standard was applied. */
   template: InspectionTemplate;
   knownConditions: KnownCondition[];
   contractValue: number | null;
   currency: string;
   baselineInspectionId: string | null;
-  /** Magic-link tokens (/walk/:token, /client/:token) — work without login, scoped to this inspection. */
+  /** Magic-link tokens (/walk/:token, /client/:token), work without login, scoped to this inspection. */
   tokens: { worker: string; client: string };
   /** Users assigned to this inspection. Ops users see every inspection of their org. */
   assigned: { workers: string[]; clients: string[] };
@@ -207,7 +207,7 @@ export interface Decision {
   steeredVia?: "live" | "speech_fallback" | "queued";
 }
 
-/** Set only by ops — the AI never proposes costs. */
+/** Set only by ops, the AI never proposes costs. */
 export interface CostEntry {
   amount: number;
   currency: string;

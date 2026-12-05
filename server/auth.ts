@@ -19,7 +19,7 @@ import type { Inspection, User } from "./types.js";
 const COOKIE = "inspekt_session";
 const TTL_S = 7 * 24 * 3600;
 const secret = config.sessionSecret || randomBytes(32).toString("hex");
-if (!config.sessionSecret) console.warn("[auth] SESSION_SECRET not set — using a per-process secret (sessions end on restart)");
+if (!config.sessionSecret) console.warn("[auth] SESSION_SECRET not set, using a per-process secret (sessions end on restart)");
 
 const b64 = (s: string) => Buffer.from(s).toString("base64url");
 const sign = (payload: string) => createHmac("sha256", secret).update(payload).digest("base64url");
