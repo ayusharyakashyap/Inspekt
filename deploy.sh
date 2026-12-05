@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# One-command, idempotent GCP bootstrap + Cloud Run deploy for SnagLoop (asia-southeast1).
+# Usage: ./deploy.sh [PROJECT_ID]     (reads GEMINI_API_KEY etc. from ./.env — never committed)
+set -euo pipefail
+
+REGION="asia-southeast1"
+SERVICE="snagloop"
+PROJECT_ID="${1:-${GOOGLE_CLOUD_PROJECT:-$(gcloud config get-value project 2>/dev/null)}}"
+[[ -z "${PROJECT_ID}" || "${PROJECT_ID}" == "your-gcp-project-id" ]] && { echo "✗ Set a project: ./deploy.sh my-project-id"; exit 1; }
+
+# Load .env (only the keys we need), without echoing secrets.
+if [[ -f .env ]]; then set -a; source <(grep -E '^(GEMINI_[A-Z_]+|FIRESTORE_DATABASE|MANAGED_AGENT_TIMEOUT_MS)=' .env); set +a; fi
+[[ -z "${GEMINI_API_KEY:-}" || "${GEMINI_API_KEY}" == "your_gemini_api_key_here" ]] && echo "⚠ GEMINI_API_KEY not set in .env — app will deploy in graceful-fallback mode."
+
+BUCKET="${GCS_BUCKET:-snagloop-evidence-${PROJECT_ID}}"
+FIRESTORE_DATABASE="${FIRESTORE_DATABASE:-(default)}"
+echo "▶ project=${PROJECT_ID} region=${REGION} bucket=gs://${BUCKET} firestore=${FIRESTORE_DATABASE}"
+gcloud config set project "${PROJECT_ID}" >/dev/null
+
+echo "▶ enabling APIs"
+gcloud services enable run.googleapis.com firestore.googleapis.com storage.googleapis.com \
+  cloudbuild.googleapis.com artifactregistry.googleapis.com --quiet
+
+echo "▶ Firestore Native (${REGION})"
+if gcloud firestore databases describe --database="${FIRESTORE_DATABASE}" >/dev/null 2>&1; then
+  echo "  exists"
+else
+  gcloud firestore databases create --database="${FIRESTORE_DATABASE}" --location="${REGION}" --type=firestore-native --quiet
+fi
+
+echo "▶ GCS bucket"
+if gcloud storage buckets describe "gs://${BUCKET}" >/dev/null 2>&1; then
+  echo "  exists"
+else
+  gcloud storage buckets create "gs://${BUCKET}" --location="${REGION}" --uniform-bucket-level-access --public-access-prevention --quiet
+fi
+
+echo "▶ IAM for the Cloud Run runtime service account (ADC — no keys)"
+PROJECT_NUMBER="$(gcloud projects describe "${PROJECT_ID}" --format='value(projectNumber)')"
+RUN_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+gcloud projects add-iam-policy-binding "${PROJECT_ID}" --member="serviceAccount:${RUN_SA}" --role="roles/datastore.user" --condition=None --quiet >/dev/null
+gcloud storage buckets add-iam-policy-binding "gs://${BUCKET}" --member="serviceAccount:${RUN_SA}" --role="roles/storage.objectAdmin" --quiet >/dev/null
+
+ENV_VARS="STORAGE_MODE=gcp,GOOGLE_CLOUD_PROJECT=${PROJECT_ID},GCS_BUCKET=${BUCKET},FIRESTORE_DATABASE=${FIRESTORE_DATABASE}"
+for k in GEMINI_API_KEY GEMINI_LIVE_MODEL GEMINI_OPS_MODEL GEMINI_FAST_FALLBACK_MODEL GEMINI_MANAGED_AGENT MANAGED_AGENT_TIMEOUT_MS; do
+  [[ -n "${!k:-}" ]] && ENV_VARS="${ENV_VARS},${k}=${!k}"
+done
+
+echo "▶ deploying ${SERVICE} to Cloud Run (build via Cloud Build from ./Dockerfile)"
+gcloud run deploy "${SERVICE}" \
+  --source . \
+  --region "${REGION}" \
+  --allow-unauthenticated \
+  --min-instances 1 --max-instances 1 \
+  --concurrency 200 --session-affinity \
+  --memory 1Gi --cpu 2 --no-cpu-throttling \
+  --timeout 3600 \
+  --set-env-vars "^@^${ENV_VARS//,/@}" \
+  --quiet
+
+URL="$(gcloud run services describe "${SERVICE}" --region "${REGION}" --format='value(status.url)')"
+echo
+echo "✓ SnagLoop live: ${URL}"
+echo "  Judge Studio : ${URL}/"
+echo "  Ops console  : ${URL}/ops"
+echo "  Smoke test   : BASE=${URL} npm run smoke"

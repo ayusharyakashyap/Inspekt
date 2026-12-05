@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-ink: #0b0f17;
+  --color-ink-2: #121826;
+  --color-ink-3: #1b2333;
+  --color-paper: #f8fafc;
+  --color-amber: #f59e0b;
+  --color-emerald: #10b981;
+  --color-vermilion: #ef4444;
+  --color-blueprint: #1e3a5f;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  background: var(--color-paper);
+  color: #0f172a;
+}
+
+/* Blueprint grid used on /ops and /unit */
+.blueprint {
+  background-color: #f8fafc;
+  background-image:
+    linear-gradient(rgba(30, 58, 95, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(30, 58, 95, 0.06) 1px, transparent 1px),
+    linear-gradient(rgba(30, 58, 95, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(30, 58, 95, 0.035) 1px, transparent 1px);
+  background-size:
+    96px 96px,
+    96px 96px,
+    12px 12px,
+    12px 12px;
+}
+
+.shimmer {
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.06), rgba(245, 158, 11, 0.22), rgba(245, 158, 11, 0.06));
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.pulse-ring {
+  animation: pulse-ring 1.8s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+@keyframes pulse-ring {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+.enter {
+  animation: enter 0.35s ease-out both;
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.ticker-row {
+  animation: ticker 0.4s ease-out both;
+}
+@keyframes ticker {
+  from {
+    opacity: 0;
+    background: rgba(245, 158, 11, 0.25);
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

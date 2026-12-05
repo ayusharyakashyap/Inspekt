@@ -1,0 +1,180 @@
+import { useMemo, useState } from "react";
+import { Search, Loader2, Sparkles, Filter, Activity } from "lucide-react";
+import { useUnit } from "../lib/useUnit";
+import { api, isEmbed, sgd, TRADE_LABEL } from "../lib/api";
+import { SnagCard } from "../components/SnagCard";
+import { EventTicker } from "../components/EventTicker";
+import { GeminiBadge, Logo, Panel, Pill, StorageBadge, cx } from "../components/ui";
+
+const SUGGESTIONS = ["Which carpentry snags are undecided?", "Total SGD rework exposure so far?", "List all critical wet-works defects", "What happened in the last few minutes?"];
+
+export default function Ops() {
+  const embed = isEmbed();
+  const { state, connected } = useUnit("/api/ops/state", "role=ops");
+  const [filter, setFilter] = useState<"all" | "undecided" | "decided">("all");
+  const [q, setQ] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [answer, setAnswer] = useState<{ q: string; answer: string; mode: string; calls: { name: string; args: any }[]; ms: number } | null>(null);
+
+  const snags = useMemo(() => {
+    const s = [...(state?.snags ?? [])].reverse();
+    return s.filter((x) => (filter === "all" ? true : filter === "undecided" ? !x.decision : !!x.decision));
+  }, [state?.snags, filter]);
+
+  const ask = async (question: string) => {
+    if (!question.trim()) return;
+    setAsking(true);
+    const t = performance.now();
+    try {
+      const r = await api("/api/ops/ask", { json: { question } });
+      setAnswer({ q: question, answer: r.answer, mode: r.mode, calls: r.calls ?? [], ms: Math.round(performance.now() - t) });
+    } catch (e: any) {
+      setAnswer({ q: question, answer: `Error: ${e.message}`, mode: "error", calls: [], ms: 0 });
+    } finally {
+      setAsking(false);
+    }
+  };
+
+  const totals = state?.progress.totals;
+  const byTrade = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const s of state?.snags ?? []) if (s.trade) m.set(s.trade, (m.get(s.trade) ?? 0) + (s.estimated_rectification_sgd ?? 0));
+    return [...m].sort((a, b) => b[1] - a[1]);
+  }, [state?.snags]);
+
+  return (
+    <div className="blueprint min-h-dvh">
+      {!embed && (
+        <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/85 backdrop-blur">
+          <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-3 px-5 py-3">
+            <Logo />
+            <div className="h-6 w-px bg-slate-200" />
+            <div>
+              <div className="text-[13px] font-semibold text-slate-900">Main-Con Ops Console</div>
+              <div className="font-mono text-[10.5px] text-slate-500">{state?.unit.parties.mainCon} · {state?.unit.name}</div>
+            </div>
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <Pill tone={connected ? "emerald" : "red"}>
+                <span className={cx("h-1.5 w-1.5 rounded-full", connected ? "bg-emerald-500" : "bg-red-500")} />
+                {connected ? "live" : "reconnecting"}
+              </Pill>
+              <GeminiBadge p={state?.platform} />
+              <StorageBadge p={state?.platform} />
+            </div>
+          </div>
+        </header>
+      )}
+
+      <main className={cx("mx-auto grid max-w-[1400px] gap-4", embed ? "p-3 xl:grid-cols-1" : "p-5 xl:grid-cols-[minmax(0,1fr)_380px]")}>
+        <div className="space-y-4">
+          {/* Ask the site */}
+          <Panel>
+            <form onSubmit={(e) => (e.preventDefault(), void ask(q))} className="flex items-center gap-2 p-3">
+              <Search className="h-4 w-4 shrink-0 text-slate-400" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask the site anything — “Which carpentry snags are undecided?”" className="min-w-0 flex-1 bg-transparent text-[14px] focus:outline-none" />
+              <button className="flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-[12px] font-semibold text-white">
+                {asking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 text-amber-400" />} Ask
+              </button>
+            </form>
+            {!answer && (
+              <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-3 pb-3">
+                {SUGGESTIONS.map((s) => (
+                  <button key={s} onClick={() => (setQ(s), void ask(s))} className="shrink-0 rounded-full border border-slate-200 px-2.5 py-1 text-[11.5px] text-slate-600 hover:border-slate-400">
+                    {s}
+                  </button>
+                ))}
+              </div>
+            )}
+            {answer && (
+              <div className="enter border-t border-slate-200 px-4 py-3">
+                <div className="mb-1 flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-slate-500">
+                  <span className="font-semibold text-slate-800">{answer.mode}</span>· {answer.ms}ms ·
+                  {answer.calls.map((c, i) => (
+                    <span key={i} className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">{c.name}({Object.entries(c.args ?? {}).filter(([, v]) => v != null).map(([k, v]) => `${k}=${v}`).join(", ")})</span>
+                  ))}
+                  <button onClick={() => setAnswer(null)} className="ml-auto text-slate-400 hover:text-slate-700">clear</button>
+                </div>
+                <pre className="whitespace-pre-wrap font-sans text-[13.5px] leading-relaxed text-slate-800">{answer.answer}</pre>
+              </div>
+            )}
+          </Panel>
+
+          {/* snag feed */}
+          <div className="flex items-center gap-2">
+            <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Live snag feed</h2>
+            <span className="rounded bg-slate-900 px-1.5 font-mono text-[10px] text-white">{state?.snags.length ?? 0}</span>
+            <div className="ml-auto flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-0.5">
+              <Filter className="ml-1.5 h-3 w-3 text-slate-400" />
+              {(["all", "undecided", "decided"] as const).map((f) => (
+                <button key={f} onClick={() => setFilter(f)} className={cx("rounded-md px-2 py-0.5 font-mono text-[10.5px]", filter === f ? "bg-slate-900 text-white" : "text-slate-500")}>
+                  {f}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-3">
+            {snags.map((s) => (
+              <SnagCard key={s.id} snag={s} mode="ops" />
+            ))}
+            {!snags.length && (
+              <div className="rounded-xl border border-dashed border-slate-300 bg-white/70 p-10 text-center">
+                <Activity className="mx-auto h-6 w-6 text-slate-300" />
+                <div className="mt-2 text-sm font-medium text-slate-600">No snags yet</div>
+                <div className="font-mono text-[11px] text-slate-400">Cards appear here the moment the inspector flags a defect.</div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {!embed && (
+          <aside className="space-y-4">
+            <Panel title="Exposure">
+              <div className="grid grid-cols-2 gap-px bg-slate-200">
+                {[
+                  ["Rework exposure", sgd(totals?.exposureSgd), "text-red-600"],
+                  ["Awaiting decision", totals?.undecided ?? 0, "text-amber-600"],
+                  ["Checks passed", totals?.checks ?? 0, "text-emerald-600"],
+                  ["Waivers filtered", totals?.waived ?? 0, "text-slate-700"],
+                ].map(([k, v, c]) => (
+                  <div key={k as string} className="bg-white px-4 py-3">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-slate-400">{k}</div>
+                    <div className={cx("text-xl font-bold", c as string)}>{v}</div>
+                  </div>
+                ))}
+              </div>
+              <div className="space-y-1.5 px-4 py-3">
+                {byTrade.map(([t, v]) => (
+                  <div key={t} className="grid grid-cols-[1fr_auto] items-center gap-2 text-[12px]">
+                    <div>
+                      <div className="text-slate-700">{TRADE_LABEL[t]}</div>
+                      <div className="mt-0.5 h-1.5 rounded bg-slate-100">
+                        <div className="h-full rounded bg-red-400" style={{ width: `${Math.max(6, (v / Math.max(1, totals?.exposureSgd ?? 1)) * 100)}%` }} />
+                      </div>
+                    </div>
+                    <span className="font-mono text-slate-600">{sgd(v)}</span>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+            <Panel title="Rooms">
+              <div className="divide-y divide-slate-100">
+                {state?.progress.rooms.map((r) => (
+                  <div key={r.room} className="flex items-center gap-3 px-4 py-2">
+                    <span className={cx("h-2 w-2 rounded-full", r.room === state.unit.activeRoom ? "bg-amber-500" : r.pct > 0 ? "bg-emerald-500" : "bg-slate-200")} />
+                    <span className="flex-1 text-[12.5px] text-slate-700">{r.room}</span>
+                    <span className="font-mono text-[10.5px] text-slate-400">{r.passed}✓ {r.snags}✗</span>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+            <Panel title="Audit trail · immutable events" right={<span className="font-mono text-[10px] text-slate-400">{state?.platform.storageMode === "gcp" ? "Firestore" : "local"}</span>}>
+              <div className="max-h-[420px] overflow-y-auto">
+                <EventTicker events={state?.events ?? []} />
+              </div>
+            </Panel>
+          </aside>
+        )}
+      </main>
+    </div>
+  );
+}
