@@ -6,8 +6,8 @@
  */
 import { Type } from "@google/genai";
 import { z } from "zod";
-import { ctx, withTimeout } from "../ctx.js";
-import { config } from "../config.js";
+import { ctx, thinking, withTimeout } from "../ctx.js";
+import { config, models } from "../config.js";
 import type { Concern, ConcernTriage, Finding, Inspection } from "../types.js";
 import { matchChecklist, matchKnown } from "./findingEngine.js";
 import { noDash, NO_DASH_RULE } from "../text.js";
@@ -78,7 +78,7 @@ async function callModel(insp: Inspection, c: Concern, findings: Finding[]) {
   const photo = c.photoKey ? await ctx.media.get(c.photoKey).catch(() => null) : null;
   const res = await withTimeout(
     ctx.ai!.models.generateContent({
-      model: config.opsModel,
+      model: models.triage,
       contents: [{
         role: "user",
         parts: [
@@ -86,9 +86,9 @@ async function callModel(insp: Inspection, c: Concern, findings: Finding[]) {
           { text: prompt(insp, c, findings) },
         ],
       }],
-      config: { responseMimeType: "application/json", responseSchema: schema(insp), temperature: 0.2 },
+      config: { responseMimeType: "application/json", responseSchema: schema(insp), temperature: 0.2, ...thinking() },
     }),
-    20_000,
+    config.aiTimeoutMs,
     "concern triage",
   );
   return ResultZ.parse(JSON.parse(res.text ?? "{}"));
@@ -168,6 +168,6 @@ export async function triageConcern(insp: Inspection, c: Concern): Promise<Conce
     relatedKnownConditionId: s.known?.id ?? null,
     severity: s.severity, category: s.category, checklistCode: s.checklistCode,
     summary: raw.summary, suggestedReply: raw.suggested_reply, confidence: s.confidence,
-    mode, model: mode === "gemini" ? config.opsModel : null, at: now(),
+    mode, model: mode === "gemini" ? models.triage : null, at: now(),
   };
 }

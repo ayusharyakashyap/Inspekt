@@ -4,8 +4,8 @@
  * Without a key, a deterministic router answers the same questions with the same tools (labelled "local-router").
  */
 import { Type, type FunctionDeclaration, type Content } from "@google/genai";
-import { ctx, withTimeout } from "../ctx.js";
-import { config } from "../config.js";
+import { ctx, thinking, withTimeout } from "../ctx.js";
+import { config, models } from "../config.js";
 import type { Finding, Inspection } from "../types.js";
 import { mustInspection } from "./findingEngine.js";
 import { noDash, NO_DASH_RULE } from "../text.js";
@@ -49,36 +49,38 @@ function declFor(insp: Inspection): FunctionDeclaration[] {
   ];
 }
 
-const brief = (f: Finding) => ({
-  ref: f.ref, room: f.room, title: f.title, severity: f.severity, category: f.category,
-  cost: f.cost?.amount ?? null, decision: f.decision?.type ?? "undecided", status: f.status,
+const brief = (insp: Inspection) => (f: Finding) => ({
+  ref: f.ref, room: f.room, title: f.title,
+  severity: insp.template.severities.find((s) => s.id === f.severity)?.label ?? f.severity,
+  category: insp.template.categories.find((c) => c.id === f.category)?.label ?? f.category,
+  cost: f.cost?.amount ?? null, decision: f.decision?.label ?? "undecided", status: f.status,
   baseline: f.baseline ? `${f.baseline.verdict} (basis ${f.baseline.basis}${f.baseline.baselineRef ? ` ${f.baseline.baselineRef}` : ""}, ${f.baseline.confidence})` : null,
 });
 
 export async function runOpsTool(inspectionId: string, name: string, args: Record<string, any>) {
-  const findings = await ctx.data.listFindings(inspectionId);
+  const [findings, insp] = await Promise.all([ctx.data.listFindings(inspectionId), mustInspection(inspectionId)]);
+  const catLabel = (id: string | null) => insp.template.categories.find((c) => c.id === id)?.label ?? id ?? "Unclassified";
   switch (name) {
     case "query_findings":
       return findings
         .filter((f) => !args.room || f.room.toLowerCase().includes(String(args.room).toLowerCase()))
         .filter((f) => !args.severity || f.severity === args.severity)
         .filter((f) => !args.text || `${f.title} ${f.transcript}`.toLowerCase().includes(String(args.text).toLowerCase()))
-        .map(brief);
+        .map(brief(insp));
     case "filter_by_category_or_status":
       return findings
         .filter((f) => !args.category || f.category === args.category)
         .filter((f) => !args.status || args.status === "any" || (args.status === "undecided" ? !f.decision : f.decision?.type === args.status))
-        .map(brief);
+        .map(brief(insp));
     case "summarize_costs": {
-      const insp = await mustInspection(inspectionId);
       const byCategory: Record<string, number> = {};
       const byDecision: Record<string, number> = {};
       let total = 0;
       for (const f of findings) {
         const v = f.cost?.amount ?? 0;
         total += v;
-        byCategory[f.category ?? "UNCLASSIFIED"] = (byCategory[f.category ?? "UNCLASSIFIED"] ?? 0) + v;
-        const d = f.decision?.type ?? "undecided";
+        byCategory[catLabel(f.category)] = (byCategory[catLabel(f.category)] ?? 0) + v;
+        const d = f.decision?.label ?? "undecided";
         byDecision[d] = (byDecision[d] ?? 0) + v;
       }
       const pct = insp.template.commercial?.retentionPct;
@@ -128,7 +130,7 @@ async function localRouter(insp: Inspection, q: string) {
   let r: any[];
   if (category || status) {
     r = await call("filter_by_category_or_status", { category, status });
-    if (severity) r = r.filter((f) => f.severity === severity);
+    if (severity) r = r.filter((f) => f.severity === t.severities.find((s) => s.id === severity)?.label);
   } else r = await call("query_findings", { severity });
   return { answer: fmt(r), calls };
 }
@@ -145,19 +147,20 @@ export async function askInspection(inspectionId: string, question: string) {
     for (let i = 0; i < 5; i++) {
       const res = await withTimeout(
         ctx.ai.models.generateContent({
-          model: config.opsModel,
+          model: models.assistant,
           contents,
           config: {
             temperature: 0.1,
+            ...thinking(),
             tools: [{ functionDeclarations: declFor(insp) }],
             systemInstruction: `You are the ${v.ops} assistant for ${insp.parties.ops} on "${insp.title}" (${insp.template.name}). Answer in 1 to 4 crisp lines using ONLY data from the tools. Use refs like ${v.findingPrefix}-001. Only quote costs that Ops entered (summarize_costs); never estimate costs yourself. Today is ${new Date().toDateString()}. ${NO_DASH_RULE}`,
           },
         }),
-        20_000,
+        config.aiTimeoutMs,
         "ops assistant",
       );
       const fcs = res.functionCalls ?? [];
-      if (!fcs.length) return { mode: "gemini" as const, model: config.opsModel, answer: noDash(res.text ?? ""), calls };
+      if (!fcs.length) return { mode: "gemini" as const, model: models.assistant, answer: noDash(res.text ?? ""), calls };
       contents.push(res.candidates?.[0]?.content ?? { role: "model", parts: fcs.map((fc) => ({ functionCall: fc })) });
       const parts = [];
       for (const fc of fcs) {
@@ -167,7 +170,7 @@ export async function askInspection(inspectionId: string, question: string) {
       }
       contents.push({ role: "user", parts });
     }
-    return { mode: "gemini" as const, model: config.opsModel, answer: "Stopped after 5 tool rounds.", calls };
+    return { mode: "gemini" as const, model: models.assistant, answer: "Stopped after 5 tool rounds.", calls };
   } catch (e: any) {
     console.warn("[ops] gemini failed, using local router:", e?.message ?? e);
     const r = await localRouter(insp, question);

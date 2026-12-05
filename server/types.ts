@@ -337,8 +337,7 @@ export interface Report {
   id: string;
   inspectionId: string;
   status: "running" | "completed" | "failed";
-  mode: "managed-agent" | "gemini-synthesis" | "deterministic-template" | null;
-  interactionId: string | null;
+  mode: "gemini-synthesis" | "deterministic-template" | null;
   steps: ReportStep[];
   htmlKey: string | null;
   summary: Record<string, unknown> | null;

@@ -72,13 +72,13 @@ export interface Finding {
 export interface Check { id: string; room: string; item: string; checklistCode: string | null; status: "pass" | "known_condition"; knownConditionId?: string | null; createdAt: string }
 export interface EventDoc { id: string; seq: number; event_type: string; actor: string; room: string | null; payload: Record<string, any>; status: string; latency_ms: number | null; created_at: string }
 export interface ReportStep { id: string; kind: string; title: string; detail?: string; at: string }
-export interface Report { id: string; status: "running" | "completed" | "failed"; mode: string | null; interactionId: string | null; steps: ReportStep[]; htmlKey: string | null; summary: Record<string, any> | null; createdAt: string; error?: string | null }
+export interface Report { id: string; status: "running" | "completed" | "failed"; mode: string | null; steps: ReportStep[]; htmlKey: string | null; summary: Record<string, any> | null; createdAt: string; error?: string | null }
 export interface Progress {
   activeRoom: string | null;
   rooms: { room: string; passed: number; known: number; findings: number; openFindings: number; pct: number }[];
   totals: { checks: number; known: number; findings: number; open: number; undecided: number; costTotal: number; uncosted: number; currency: string };
 }
-export interface Platform { storage: string; storageMode: "gcp" | "local"; storageReason: string; gemini: boolean; liveModel: string; opsModel: string; managedAgent: string; region: string }
+export interface Platform { storage: string; storageMode: "gcp" | "local"; storageReason: string; gemini: boolean; liveModel: string; opsModel: string; fastModel: string; models: Record<"assess" | "compare" | "triage" | "assistant" | "record", string>; region: string }
 export type Telemetry = Partial<Record<"liveTool" | "vision" | "earbudSteering" | "opsAssistant" | "decisionTx", { ms: number; at: string; note?: string }>>;
 
 /** AI triage draft of a client concern. Ops-only: null for clients and workers. */

@@ -9,8 +9,8 @@
  */
 import { Type } from "@google/genai";
 import { z } from "zod";
-import { ctx, withTimeout } from "../ctx.js";
-import { config } from "../config.js";
+import { ctx, thinking, withTimeout } from "../ctx.js";
+import { config, models } from "../config.js";
 import type { BaselineComparison, Check, Finding, Inspection } from "../types.js";
 import { sha256 } from "./findingEngine.js";
 import { noDash, NO_DASH_RULE } from "../text.js";
@@ -97,7 +97,7 @@ async function callModel(insp: Inspection, f: Finding, photo: Buffer, baseTitle:
   const images = (await Promise.all(withPhotos.map(async (c) => ({ c, obj: await ctx.media.get(c.photoKey!).catch(() => null) })))).filter((x) => x.obj);
   const res = await withTimeout(
     ctx.ai!.models.generateContent({
-      model: config.opsModel,
+      model: models.compare,
       contents: [{
         role: "user",
         parts: [
@@ -106,9 +106,9 @@ async function callModel(insp: Inspection, f: Finding, photo: Buffer, baseTitle:
           { text: prompt(insp, f, baseTitle, baseAt, cands, images.map((x) => x.c.ref)) },
         ],
       }],
-      config: { responseMimeType: "application/json", responseSchema, temperature: 0.1 },
+      config: { responseMimeType: "application/json", responseSchema, temperature: 0.1, ...thinking() },
     }),
-    20_000,
+    config.aiTimeoutMs,
     "baseline compare",
   );
   return ResultZ.parse(JSON.parse(res.text ?? "{}"));
@@ -172,7 +172,7 @@ export async function compareWithBaseline(insp: Inspection, f: Finding, photo: B
     baselinePhotoKey: ref?.photoKey ?? null,
     baselinePhotoSha256: ref?.photoSha256 ?? null,
     mode,
-    model: mode === "gemini" ? config.opsModel : null,
+    model: mode === "gemini" ? models.compare : null,
     at: now(),
   };
 }

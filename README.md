@@ -1,6 +1,6 @@
 # Inspekt
 
-**Hands-free property inspections that end in a proof record: renovation and pre-handover snag lists, tenant move-in and move-out, and movers' pre-pack and unpack checks. Built on Gemini 4 Live, Gemini 4 Neon and Gemini Managed Agents, running on Cloud Run, Firestore and Cloud Storage in `asia-southeast1`.**
+**Hands-free property inspections that end in a proof record: renovation and pre-handover snag lists, tenant move-in and move-out, and movers' pre-pack and unpack checks. Built on Gemini 4 Live and Gemini 4 Hydrogen (with Gemini 4 Neon as a fallback), running on Cloud Run, Firestore and Cloud Storage in `asia-southeast1`.**
 
 > One platform, three roles, one record: **the worker speaks and shows → Gemini captures and assesses → Ops decides → the client sees, raises concerns, and signs.**
 
@@ -46,17 +46,31 @@ Magic links (`/walk/:token`, `/client/:token`) work without logging in, so a wor
 - **Labelled AI.** Each AI-produced field names the model, or says "heuristic" when no model was used. People make decisions and enter costs. AI-drafted replies to clients are marked when sent.
 - **Baseline comparison with guardrails.** Each verdict names its basis: a photo, a passing check or a text note. A text-only basis is never rated high confidence. A match to a different checklist item becomes **no baseline**, never "new". When there is no baseline, the worker is asked on the spot for a wide shot and a close-up.
 - **Sign-off with a snapshot.** Each party signs a fixed statement. The client's says signing **does not waive** open items. The open items, open concerns and evidence count at that moment are saved with the signature, and the record flags anything added afterwards. The inspection completes when the worker and the client have both signed; Ops may countersign.
-- **The record** (HTML, print to PDF) covers: summary, schedule by category with SLA due dates, the findings register with evidence hashes and baseline verdicts, passing checks and known conditions, client concerns with their replies and outcomes, comments on findings, and signatures with their snapshots. It is written by a Gemini Managed Agent, falling back to Gemini synthesis and then a deterministic template. The figures always come from code.
+- **The record** (HTML, print to PDF) covers: summary, schedule by category with SLA due dates, the findings register with evidence hashes and baseline verdicts, passing checks and known conditions, client concerns with their replies and outcomes, comments on findings, and signatures with their snapshots. Gemini writes the narrative sections, falling back to a deterministic template. The figures always come from code.
 
 ## Gemini, used for what each model is good at
 
 - **`gemini-4-live`**: `responseModalities: [AUDIO]` with proactive audio and video. Tools are built from the template: `set_active_room`, `log_check`, `report_finding`, `capture_evidence_frame`, `get_progress`. It ignores crew chatter, speaks up when it sees something on the 1 FPS feed, skips known conditions (*"Already on the move-in record as MI-001"*), and opens a finding when the worker says a known condition *"looks bigger now"*. Ops decisions are injected back as sideband turns. It never mentions costs.
-- **`gemini-4-neon`** (fallback `gemini-4-hydrogen`, then a labelled heuristic):
-  - **Assessment**: photo, transcript and the template's checklist, severities and known conditions go in; strict JSON comes out (`responseSchema`) with title, severity, category, standard cited, record note and a 0..1000 bounding box. No cost field.
-  - **Baseline comparison**: the current photo plus up to two baseline photos and the baseline's checks and notes. The verdict is checked in code against the guardrails above.
-  - **Concern triage**: the client's text and photo, existing findings and known conditions → *duplicate / known condition / new issue / question* plus a neutral draft reply for Ops (no costs, no liability). Refs are validated; the draft is never sent to clients.
-  - **Ask anything** for Ops: a function-calling loop over four typed tools (`query_findings`, `filter_by_category_or_status`, `summarize_costs` (Ops-entered only), `get_audit_timeline`). The model gets no raw database access.
-- **Gemini Managed Agents**: `interactions.create({ agent, environment: "remote", background: true })`, polled with `interactions.get`. Each reasoning and sandbox step streams to the record timeline.
+- **Structured calls** use `responseSchema` JSON with **low thinking** (`GEMINI_THINKING_LEVEL=LOW`: same answers, about 2.4× faster than the default on Neon). Each task has its own model, set in `server/config.ts` and overridable by env var. Every call falls back to a labelled heuristic.
+  - **Assessment** (`gemini-4-hydrogen`, second chance on Neon): photo, transcript and the template's checklist, severities and known conditions go in; strict JSON comes out (`responseSchema`) with title, severity, category, standard cited, record note and a 0..1000 bounding box. No cost field.
+  - **Baseline comparison** (`gemini-4-hydrogen`): the current photo plus up to two baseline photos and the baseline's checks and notes. The verdict is checked in code against the guardrails above.
+  - **Concern triage** (`gemini-4-hydrogen`): the client's text and photo, existing findings and known conditions → *duplicate / known condition / new issue / question* plus a neutral draft reply for Ops (no costs, no liability). Refs are validated; the draft is never sent to clients.
+  - **Ask anything** for Ops (`gemini-4-hydrogen`): a function-calling loop over four typed tools (`query_findings`, `filter_by_category_or_status`, `summarize_costs` (Ops-entered only), `get_audit_timeline`). The model gets no raw database access.
+  - **Record narrative** (`gemini-4-hydrogen`): executive summary, category notes, recommendation and closing, written from the event-sourced payload and the code-computed figures.
+
+### Model choice (measured)
+
+The full smoke test was run twice with a real key, once with every structured task on Neon and once on Hydrogen (both at low thinking):
+
+| Task | Neon | Hydrogen | Outcome |
+|---|---|---|---|
+| Photo assessment | 7–29 s | 4–5 s | Same severity, category and checklist code on every photo; bounding boxes within ~5/1000 |
+| Baseline comparison | | | Same verdict, basis and confidence on all four move-out and unpack cases |
+| Concern triage | | | Same kind and related ref on all three concerns; similar replies |
+| Record narrative | 17–18 s | 5–6 s | Both accurate to the figures |
+| Whole smoke test | 230 s | 128 s | |
+
+Hydrogen is the default for all five tasks; if an assessment fails on Hydrogen it gets a second chance on Neon. To move a task back to Neon, set its env var (for example `GEMINI_ASSESS_MODEL=gemini-4-neon`). The sample photos are generated, so re-check on real site photos.
 
 ## Engineering notes
 
@@ -129,7 +143,7 @@ Sample photos are generated locally (`npm run build:samples`), so the demo never
 
 **1:50 – Move-out against move-in (40s).** Switch the Studio to **Move-out · The Arden**. Press *Pre-existing: chipped tile*: skipped, it's MI-001 on the move-in record. Press *New damage: wardrobe peel*: **NEW SINCE BASELINE**, because the move-in recorded MR-01 as passing (a text-only basis, so medium confidence at most). Press *Claimed worse: tile chip*: compared photo to photo with the move-in. Press *No baseline: bedroom 2 wall scuffs*: the worker is told *"No move-in record covers this. Take a wide shot and a close-up."* and the verdict is **no baseline, a judgment call**, never "new". *"It never assigns liability; Ops decides."*
 
-**2:30 – Sign and record (30s).** Back on #14-22: the worker taps **Finish & sign off**, then the client signs with a note, *"Subject to SN-001 being fixed."* The statement reads *"Signing does not waive any open item."* Tap **Generate Renovation Handover & Defect Liability Record**: the Managed Agent steps stream in. Open the print view: the findings register with hashes, the client concerns and replies, and the three signatures, each with what was open when they signed. *"From walkthrough to a signed proof record in one loop, on Google Cloud in asia-southeast1."*
+**2:30 – Sign and record (30s).** Back on #14-22: the worker taps **Finish & sign off**, then the client signs with a note, *"Subject to SN-001 being fixed."* The statement reads *"Signing does not waive any open item."* Tap **Generate Renovation Handover & Defect Liability Record**; it is ready in a few seconds. Open the print view: the findings register with hashes, the client concerns and replies, and the three signatures, each with what was open when they signed. *"From walkthrough to a signed proof record in one loop, on Google Cloud in asia-southeast1."*
 
 ---
 

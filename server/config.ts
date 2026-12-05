@@ -9,8 +9,10 @@ export const config = {
   liveModel: env("GEMINI_LIVE_MODEL", "gemini-4-live"),
   opsModel: env("GEMINI_OPS_MODEL", "gemini-4-neon"),
   fastModel: env("GEMINI_FAST_FALLBACK_MODEL", "gemini-4-hydrogen"),
-  managedAgent: env("GEMINI_MANAGED_AGENT", "antigravity-preview-09-2026"),
-  managedAgentTimeoutMs: Number(env("MANAGED_AGENT_TIMEOUT_MS", "25000")),
+  /** Thinking level for structured (non-Live) calls. LOW is ~2.4× faster than the default on neon with the same output. "" = model default. */
+  thinkingLevel: env("GEMINI_THINKING_LEVEL", "LOW").toUpperCase(),
+  /** Per-call timeout for structured calls before falling back. */
+  aiTimeoutMs: Number(env("GEMINI_TIMEOUT_MS", "30000")),
   storageMode: env("STORAGE_MODE", "auto") as "auto" | "gcp" | "local",
   gcpProject: isPlaceholder(env("GOOGLE_CLOUD_PROJECT")) ? "" : env("GOOGLE_CLOUD_PROJECT"),
   firestoreDatabase: env("FIRESTORE_DATABASE", "(default)"),
@@ -25,3 +27,15 @@ export const config = {
 };
 
 export const hasGemini = () => !!config.geminiApiKey;
+
+/**
+ * Model per task (each can be overridden). All default to the fast model: it matched the ops model on every test case at about half the latency.
+ * Defaults chosen from a side-by-side run of the smoke test on both models (see README → Model choice).
+ */
+export const models = {
+  assess: env("GEMINI_ASSESS_MODEL") || config.fastModel,
+  compare: env("GEMINI_COMPARE_MODEL") || config.fastModel,
+  triage: env("GEMINI_TRIAGE_MODEL") || config.fastModel,
+  assistant: env("GEMINI_ASSISTANT_MODEL") || config.fastModel,
+  record: env("GEMINI_RECORD_MODEL") || config.fastModel,
+};

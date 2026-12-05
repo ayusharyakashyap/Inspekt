@@ -7,8 +7,8 @@
  */
 import { Type } from "@google/genai";
 import { z } from "zod";
-import { ctx, withTimeout } from "../ctx.js";
-import { config } from "../config.js";
+import { ctx, thinking, withTimeout } from "../ctx.js";
+import { config, models } from "../config.js";
 import type { Inspection, Finding, BBox, ChecklistItem } from "../types.js";
 import { checklistByCode, matchChecklist } from "./findingEngine.js";
 import { noDash, NO_DASH_RULE } from "../text.js";
@@ -100,7 +100,7 @@ async function callModel(model: string, insp: Inspection, f: Finding, item: Chec
     ctx.ai!.models.generateContent({
       model,
       contents: [{ role: "user", parts: [{ inlineData: { mimeType: "image/jpeg", data: photo.toString("base64") } }, { text: buildPrompt(insp, f, item) }] }],
-      config: { responseMimeType: "application/json", responseSchema, temperature: 0.2 },
+      config: { responseMimeType: "application/json", responseSchema, temperature: 0.2, ...thinking() },
     }),
     timeoutMs,
     model,
@@ -139,14 +139,17 @@ export function heuristicAssessment(insp: Inspection, f: Finding, item: Checklis
 export async function assessFinding(insp: Inspection, f: Finding, photo: Buffer, bboxHint: BBox | null) {
   const item = checklistByCode(insp, f.checklistCode) || matchChecklist(insp, f.transcript, f.room);
   if (!ctx.ai) return { mode: "heuristic" as const, model: null, assessment: heuristicAssessment(insp, f, item, bboxHint), note: "GEMINI_API_KEY not configured" };
+  const primary = models.assess;
   try {
-    return { mode: "gemini" as const, model: config.opsModel, assessment: await callModel(config.opsModel, insp, f, item, photo, 20_000), note: null };
+    return { mode: "gemini" as const, model: primary, assessment: await callModel(primary, insp, f, item, photo, config.aiTimeoutMs), note: null };
   } catch (e: any) {
-    console.warn(`[assess] ${config.opsModel} failed: ${e?.message ?? e}`);
+    console.warn(`[assess] ${primary} failed: ${e?.message ?? e}`);
+    // Second chance on the other model (fast model, or the ops model if the fast one was primary).
+    const second = primary === config.fastModel ? config.opsModel : config.fastModel;
     try {
-      return { mode: "fast-fallback" as const, model: config.fastModel, assessment: await callModel(config.fastModel, insp, f, item, photo, 12_000), note: `${config.opsModel}: ${String(e?.message ?? e).slice(0, 160)}` };
+      return { mode: "fast-fallback" as const, model: second, assessment: await callModel(second, insp, f, item, photo, config.aiTimeoutMs), note: `${primary}: ${String(e?.message ?? e).slice(0, 160)}` };
     } catch (e2: any) {
-      console.warn(`[assess] ${config.fastModel} failed: ${e2?.message ?? e2}`);
+      console.warn(`[assess] ${second} failed: ${e2?.message ?? e2}`);
       return { mode: "heuristic" as const, model: null, assessment: heuristicAssessment(insp, f, item, bboxHint), note: `models failed: ${String(e2?.message ?? e2).slice(0, 160)}` };
     }
   }

@@ -60,6 +60,8 @@ const sha256 = async (b: Buffer) => Buffer.from(await crypto.subtle.digest("SHA-
 console.log("platform");
 const health = await j("/api/health");
 ok(health.status === 200 && health.body.ok, `health · storage=${health.body?.storage} · gemini=${health.body?.gemini}`);
+/** Real Gemini calls take seconds, not milliseconds: stretch every polling window when a key is configured. */
+const SLOW = health.body?.gemini ? 4 : 1;
 
 console.log("\nauth + roles");
 ok((await j(`/api/inspections/${ID}/state`)).status === 401, "anonymous ops API → 401");
@@ -224,7 +226,7 @@ ok(moState.baseline?.id === "arden-08-11-move-in" && moState.inspection.template
 
 console.log("\nbaseline comparison");
 const compared = async (inspId: string, ref: string) => {
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 120 * SLOW; i++) {
     const f = (await j(`/api/inspections/${inspId}/state`)).body?.findings?.find((x: any) => x.ref === ref);
     if (f?.baseline) return f;
     await sleep(250);
@@ -250,7 +252,7 @@ ok(moEvents.some((e: any) => e.event_type === "baseline_compared" && e.payload.v
 const moRec = await j(`/api/inspections/${MO}/record`, { method: "POST" });
 ok(moRec.body?.ok, "move-out record started");
 let moHtml = "";
-for (let i = 0; i < 60 && !moHtml; i++) {
+for (let i = 0; i < 60 * SLOW && !moHtml; i++) {
   await sleep(250);
   const r = (await j(`/api/inspections/${MO}/state`)).body.reports.find((x: any) => x.id === moRec.body.report.id);
   if (r?.status === "completed") moHtml = await (await fetch(`${BASE}/media/${r.htmlKey}`)).text();
@@ -272,7 +274,7 @@ const clientHub = socket(`/ws/hub?token=${client}`, "");
 const opsHub2 = socket(`/ws/hub?role=ops&inspection=${ID}`);
 await Promise.all([clientHub.ready, opsHub2.ready]);
 const triaged = async (inspId: string, ref: string, cookie = session) => {
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 80 * SLOW; i++) {
     const c = (await j(`/api/inspections/${inspId}/state`, { cookie })).body?.concerns?.find((x: any) => x.ref === ref);
     if (c && c.status !== "triaging") return c;
     await sleep(200);
@@ -307,7 +309,7 @@ ok(convF?.source === "client_concern" && conv.body.concern.linkedFindingRef === 
 ok(convF?.evidence?.[0]?.sha256 === (await sha256(tapPhoto)) && convF.evidence[0].key === cc1.evidence[0].key, "finding carries the client's photo with the same SHA-256");
 ok((await j(`/api/inspections/${ID}/concerns/${cc1.id}/convert`, { method: "POST" })).status === 400, "converting twice → 400");
 let assessedConv = null;
-for (let i = 0; i < 60 && !assessedConv; i++) {
+for (let i = 0; i < 60 * SLOW && !assessedConv; i++) {
   await sleep(250);
   assessedConv = (await j(`/api/inspections/${ID}/state`)).body.findings.find((f: any) => f.id === convF?.id && f.status === "assessed");
 }
@@ -321,7 +323,7 @@ const tc = await j(`/api/t/${client}/threads/${dup.body?.result?.[1]?.finding_id
 ok(tc.body?.comment?.threadType === "finding" && tc.body.comment.author.role === "client", "client disputes a finding in its thread (magic link)");
 ok((await j(`/api/t/${client}/threads/nope/comments`, { json: { text: "hi" } })).status === 404, "unknown thread → 404");
 ok(!!(await opsHub2.waitFor((m) => m.type === "comment" && m.comment.threadType === "finding")), "comment pushed to ops socket");
-const res2 = await j(`/api/inspections/${ID}/concerns/${cc2.id}/respond`, { json: { text: "Same as the logged item; we'll update you there.", resolve: true } });
+const res2 = !cc2 ? { body: null } : await j(`/api/inspections/${ID}/concerns/${cc2.id}/respond`, { json: { text: "Same as the logged item; we'll update you there.", resolve: true } });
 ok(res2.body?.concern?.status === "resolved", "Ops send & resolve");
 const ccEvents = (await j(`/api/inspections/${ID}/state`)).body.events.map((e: any) => e.event_type);
 ok(["concern_raised", "concern_triaged", "concern_responded", "concern_converted", "evidence_linked", "comment_added", "concern_resolved"].every((t) => ccEvents.includes(t)), "concern events in the audit trail");
@@ -331,7 +333,7 @@ const cc3 = await triaged(MO, "CC-001");
 ok(cc3?.triage?.kind === "known_condition" && cc3.triage.relatedKnownConditionId === "MI-001", `tenant's "was there at move-in" → known condition ${cc3?.triage?.relatedKnownConditionId}`);
 const ccRec = await j(`/api/inspections/${ID}/record`, { method: "POST" });
 let ccHtml = "";
-for (let i = 0; i < 60 && !ccHtml; i++) {
+for (let i = 0; i < 60 * SLOW && !ccHtml; i++) {
   await sleep(250);
   const r = (await j(`/api/inspections/${ID}/state`)).body.reports.find((x: any) => x.id === ccRec.body?.report?.id);
   if (r?.status === "completed") ccHtml = await (await fetch(`${BASE}/media/${r.htmlKey}`)).text();
@@ -363,7 +365,7 @@ const soEv = (await j(`/api/inspections/${ID}/state`)).body.events.map((e: any) 
 ok(soEv.filter((t: string) => t === "inspection_signed").length === 3 && soEv.includes("inspection_completed"), "inspection_signed ×3 + inspection_completed in the audit trail");
 const soRec = await j(`/api/inspections/${ID}/record`, { method: "POST" });
 let soHtml = "";
-for (let i = 0; i < 60 && !soHtml; i++) {
+for (let i = 0; i < 60 * SLOW && !soHtml; i++) {
   await sleep(250);
   const r = (await j(`/api/inspections/${ID}/state`)).body.reports.find((x: any) => x.id === soRec.body?.report?.id);
   if (r?.status === "completed") soHtml = await (await fetch(`${BASE}/media/${r.htmlKey}`)).text();

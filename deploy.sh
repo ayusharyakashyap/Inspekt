@@ -9,7 +9,7 @@ PROJECT_ID="${1:-${GOOGLE_CLOUD_PROJECT:-$(gcloud config get-value project 2>/de
 [[ -z "${PROJECT_ID}" || "${PROJECT_ID}" == "your-gcp-project-id" ]] && { echo "✗ Set a project: ./deploy.sh my-project-id"; exit 1; }
 
 # Load .env (only the keys we need), without echoing secrets.
-if [[ -f .env ]]; then set -a; source <(grep -E '^(GEMINI_[A-Z_]+|FIRESTORE_DATABASE|MANAGED_AGENT_TIMEOUT_MS|SESSION_SECRET|DEMO_MODE)=' .env); set +a; fi
+if [[ -f .env ]]; then set -a; source <(grep -E '^(GEMINI_[A-Z_]+|FIRESTORE_DATABASE|SESSION_SECRET|DEMO_MODE)=' .env); set +a; fi
 [[ -z "${GEMINI_API_KEY:-}" || "${GEMINI_API_KEY}" == "your_gemini_api_key_here" ]] && echo "⚠ GEMINI_API_KEY not set in .env — app will deploy in graceful-fallback mode."
 
 BUCKET="${GCS_BUCKET:-inspekt-evidence-${PROJECT_ID}}"
@@ -47,7 +47,7 @@ gcloud projects add-iam-policy-binding "${PROJECT_ID}" --member="serviceAccount:
 gcloud storage buckets add-iam-policy-binding "gs://${BUCKET}" --member="serviceAccount:${RUN_SA}" --role="roles/storage.objectAdmin" --quiet >/dev/null
 
 ENV_VARS="STORAGE_MODE=gcp,GOOGLE_CLOUD_PROJECT=${PROJECT_ID},GCS_BUCKET=${BUCKET},FIRESTORE_DATABASE=${FIRESTORE_DATABASE}"
-for k in GEMINI_API_KEY GEMINI_LIVE_MODEL GEMINI_OPS_MODEL GEMINI_FAST_FALLBACK_MODEL GEMINI_MANAGED_AGENT MANAGED_AGENT_TIMEOUT_MS SESSION_SECRET DEMO_MODE; do
+for k in GEMINI_API_KEY GEMINI_LIVE_MODEL GEMINI_OPS_MODEL GEMINI_FAST_FALLBACK_MODEL GEMINI_THINKING_LEVEL GEMINI_TIMEOUT_MS GEMINI_ASSESS_MODEL GEMINI_COMPARE_MODEL GEMINI_TRIAGE_MODEL GEMINI_ASSISTANT_MODEL GEMINI_RECORD_MODEL SESSION_SECRET DEMO_MODE; do
   [[ -n "${!k:-}" ]] && ENV_VARS="${ENV_VARS},${k}=${!k}"
 done
 

@@ -7,7 +7,7 @@ import { serve } from "@hono/node-server";
 import { WebSocketServer, type WebSocket } from "ws";
 import QRCode from "qrcode";
 import { z } from "zod";
-import { config, hasGemini } from "./config.js";
+import { config, hasGemini, models } from "./config.js";
 import { ctx } from "./ctx.js";
 import { initStores } from "./store/index.js";
 import { hub, type HubRole } from "./hub.js";
@@ -18,7 +18,7 @@ import * as engine from "./services/findingEngine.js";
 import { steering } from "./services/steering.js";
 import { LiveInspectorSession } from "./services/geminiLiveProxy.js";
 import { askInspection } from "./services/opsAssistant.js";
-import { startRecord } from "./services/managedAgentReport.js";
+import { startRecord } from "./services/recordWriter.js";
 import * as concerns from "./services/concerns.js";
 import { REQUIRED as SIGN_REQUIRED, signOff, snapshotOf, statements } from "./services/signoff.js";
 import type { Inspection, User } from "./types.js";
@@ -137,7 +137,7 @@ async function inspectionState(id: string, scope: "ops" | "client" | "worker") {
 
 const platform = () => ({
   storage: stores.label, storageMode: stores.mode, storageReason: stores.reason,
-  gemini: hasGemini(), liveModel: config.liveModel, opsModel: config.opsModel, managedAgent: config.managedAgent,
+  gemini: hasGemini(), liveModel: config.liveModel, opsModel: config.opsModel, fastModel: config.fastModel, models,
   region: config.region,
 });
 

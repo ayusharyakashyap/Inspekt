@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, type ThinkingLevel } from "@google/genai";
 import { config } from "./config.js";
 import type { Stores } from "./store/index.js";
 
@@ -32,3 +32,6 @@ export const withTimeout = <T>(p: Promise<T>, ms: number, label = "operation") =
     p,
     new Promise<never>((_, rej) => setTimeout(() => rej(new Error(`${label} timed out after ${ms}ms`)), ms)),
   ]);
+
+/** Spread into a generateContent `config` for structured calls: sets the thinking level (LOW by default). */
+export const thinking = () => (config.thinkingLevel ? { thinkingConfig: { thinkingLevel: config.thinkingLevel as ThinkingLevel } } : {});

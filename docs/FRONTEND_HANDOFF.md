@@ -165,6 +165,11 @@ Telemetry metric `neonVision` was renamed to `vision`.
 - The record shows each signature, its statement and snapshot, and flags findings added after a signature.
 - Placeholder UI: `components/SignOff.tsx` (`SignOffPanel`), used in `Walk.tsx` ("Finish & sign off" overlay), `Client.tsx` and the `Ops.tsx` sidebar.
 
+## 5d. Record generation (Managed Agent removed)
+
+- `Report.mode` is now `"gemini-synthesis" | "deterministic-template"`; `Report.interactionId` is gone. Steps are `info` → `reasoning` → (`fallback`) → `math` → `report`; a record takes about 5 to 10 s.
+- `platform.managedAgent` is gone; `platform` now has `fastModel` and `models: {assess, compare, triage, assistant, record}` (for the Demo drawer only).
+
 ## 6. Coming next on the backend (so the UI can leave room)
 
 - Nothing contract-changing planned before the demo. Stretch goals: a movers inventory list, and importing an old PDF report as a baseline.
