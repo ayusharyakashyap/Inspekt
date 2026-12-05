@@ -1,90 +1,96 @@
 /**
- * "Ask the Site Anything" — gemini-4-neon with typed Firestore query tools.
- * The model never sees raw DB access: only these four typed tools. Without a key, a deterministic
- * router answers the same questions with the same tools (labelled "local-router").
+ * "Ask anything" for Ops — Gemini with typed query tools over one inspection.
+ * The model has no raw DB access, only these four tools. Tool enums come from the inspection's template.
+ * Without a key, a deterministic router answers the same questions with the same tools (labelled "local-router").
  */
 import { Type, type FunctionDeclaration, type Content } from "@google/genai";
 import { ctx, withTimeout } from "../ctx.js";
 import { config } from "../config.js";
-import type { Snag } from "../types.js";
-import { mustUnit } from "./snagEngine.js";
+import type { Finding, Inspection } from "../types.js";
+import { mustInspection } from "./findingEngine.js";
 
-const decl: FunctionDeclaration[] = [
-  {
-    name: "query_snags",
-    description: "List snags with optional filters. Returns ref, room, title, severity, trade, SGD, decision.",
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        room: { type: Type.STRING, nullable: true },
-        severity: { type: Type.STRING, enum: ["CRITICAL", "MAJOR", "MINOR", "COSMETIC"], nullable: true },
-        text: { type: Type.STRING, nullable: true, description: "substring match on title/transcript" },
+function declFor(insp: Inspection): FunctionDeclaration[] {
+  const t = insp.template;
+  return [
+    {
+      name: "query_findings",
+      description: `List ${t.vocabulary.findings.toLowerCase()} with optional filters. Returns ref, room, title, severity, category, ops-entered cost, decision.`,
+      parameters: {
+        type: Type.OBJECT,
+        properties: {
+          room: { type: Type.STRING, nullable: true },
+          severity: { type: Type.STRING, enum: t.severities.map((s) => s.id), nullable: true },
+          text: { type: Type.STRING, nullable: true, description: "substring match on title/transcript" },
+        },
       },
     },
-  },
-  {
-    name: "filter_by_trade_or_status",
-    description: "Filter snags by trade and/or decision status.",
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        trade: { type: Type.STRING, enum: ["WET_WORKS_TILING", "CARPENTRY", "PLUMBING_SANITARY", "ELECTRICAL", "PAINTING_GLAZING"], nullable: true },
-        status: { type: Type.STRING, enum: ["undecided", "FIX_ON_SITE", "ACCEPT_DLP", "REQUEST_CLOSEUP", "any"], nullable: true },
+    {
+      name: "filter_by_category_or_status",
+      description: "Filter findings by category and/or decision status.",
+      parameters: {
+        type: Type.OBJECT,
+        properties: {
+          category: { type: Type.STRING, enum: t.categories.map((c) => c.id), nullable: true },
+          status: { type: Type.STRING, enum: ["undecided", "any", ...t.resolutions.map((r) => r.id)], nullable: true },
+        },
       },
     },
-  },
-  {
-    name: "calculate_retention_exposure",
-    description: "Total SGD rework exposure, split by trade and decision, plus the 5% retention holdback on the contract.",
-    parameters: { type: Type.OBJECT, properties: {} },
-  },
-  {
-    name: "get_audit_timeline",
-    description: "Recent immutable audit events (room entries, checks, snags, decisions), newest last.",
-    parameters: { type: Type.OBJECT, properties: { limit: { type: Type.INTEGER, nullable: true }, snag_ref: { type: Type.STRING, nullable: true } } },
-  },
-];
+    {
+      name: "summarize_costs",
+      description: "Totals of costs ENTERED BY OPS (never estimated), split by category and decision, plus how many findings have no cost yet and any contract retention.",
+      parameters: { type: Type.OBJECT, properties: {} },
+    },
+    {
+      name: "get_audit_timeline",
+      description: "Recent append-only audit events (room entries, checks, findings, evidence hashes, decisions), newest last.",
+      parameters: { type: Type.OBJECT, properties: { limit: { type: Type.INTEGER, nullable: true }, finding_ref: { type: Type.STRING, nullable: true } } },
+    },
+  ];
+}
 
-const brief = (s: Snag) => ({
-  ref: s.ref, room: s.room, title: s.title, severity: s.severity, trade: s.trade,
-  sgd: s.estimated_rectification_sgd, decision: s.decision?.type ?? "undecided", status: s.status,
+const brief = (f: Finding) => ({
+  ref: f.ref, room: f.room, title: f.title, severity: f.severity, category: f.category,
+  cost: f.cost?.amount ?? null, decision: f.decision?.type ?? "undecided", status: f.status,
 });
 
-export async function runOpsTool(unitId: string, name: string, args: Record<string, any>) {
-  const snags = await ctx.data.listSnags(unitId);
+export async function runOpsTool(inspectionId: string, name: string, args: Record<string, any>) {
+  const findings = await ctx.data.listFindings(inspectionId);
   switch (name) {
-    case "query_snags":
-      return snags
-        .filter((s) => !args.room || s.room.toLowerCase().includes(String(args.room).toLowerCase()))
-        .filter((s) => !args.severity || s.severity === args.severity)
-        .filter((s) => !args.text || `${s.title} ${s.transcript}`.toLowerCase().includes(String(args.text).toLowerCase()))
+    case "query_findings":
+      return findings
+        .filter((f) => !args.room || f.room.toLowerCase().includes(String(args.room).toLowerCase()))
+        .filter((f) => !args.severity || f.severity === args.severity)
+        .filter((f) => !args.text || `${f.title} ${f.transcript}`.toLowerCase().includes(String(args.text).toLowerCase()))
         .map(brief);
-    case "filter_by_trade_or_status":
-      return snags
-        .filter((s) => !args.trade || s.trade === args.trade)
-        .filter((s) => !args.status || args.status === "any" || (args.status === "undecided" ? !s.decision : s.decision?.type === args.status))
+    case "filter_by_category_or_status":
+      return findings
+        .filter((f) => !args.category || f.category === args.category)
+        .filter((f) => !args.status || args.status === "any" || (args.status === "undecided" ? !f.decision : f.decision?.type === args.status))
         .map(brief);
-    case "calculate_retention_exposure": {
-      const unit = await mustUnit(unitId);
-      const byTrade: Record<string, number> = {};
+    case "summarize_costs": {
+      const insp = await mustInspection(inspectionId);
+      const byCategory: Record<string, number> = {};
       const byDecision: Record<string, number> = {};
       let total = 0;
-      for (const s of snags) {
-        const v = s.estimated_rectification_sgd ?? 0;
+      for (const f of findings) {
+        const v = f.cost?.amount ?? 0;
         total += v;
-        byTrade[s.trade ?? "UNCLASSIFIED"] = (byTrade[s.trade ?? "UNCLASSIFIED"] ?? 0) + v;
-        const d = s.decision?.type ?? "undecided";
+        byCategory[f.category ?? "UNCLASSIFIED"] = (byCategory[f.category ?? "UNCLASSIFIED"] ?? 0) + v;
+        const d = f.decision?.type ?? "undecided";
         byDecision[d] = (byDecision[d] ?? 0) + v;
       }
-      const retention = Math.round(unit.contractSgd * 0.05);
-      return { contract_sgd: unit.contractSgd, total_rework_exposure_sgd: total, by_trade: byTrade, by_decision: byDecision, retention_5pct_sgd: retention, unassessed_snags: snags.filter((s) => s.estimated_rectification_sgd == null).length };
+      const pct = insp.template.commercial?.retentionPct;
+      return {
+        currency: insp.currency, total_entered_cost: total, by_category: byCategory, by_decision: byDecision,
+        findings_without_cost: findings.filter((f) => !f.cost).length,
+        contract_value: insp.contractValue, retention: pct && insp.contractValue ? { pct, amount: Math.round((insp.contractValue * pct) / 100) } : null,
+      };
     }
     case "get_audit_timeline": {
-      const events = await ctx.data.listEvents(unitId, Math.min(Number(args.limit ?? 25), 100));
-      const ref = args.snag_ref ? String(args.snag_ref) : null;
-      const snagId = ref ? snags.find((s) => s.ref === ref)?.id : null;
+      const events = await ctx.data.listEvents(inspectionId, Math.min(Number(args.limit ?? 25), 100));
+      const findingId = args.finding_ref ? findings.find((f) => f.ref === String(args.finding_ref))?.id : null;
       return events
-        .filter((e) => !snagId || (e.payload as any)?.snagId === snagId)
+        .filter((e) => !findingId || (e.payload as any)?.findingId === findingId)
         .map((e) => ({ seq: e.seq, at: e.created_at, type: e.event_type, actor: e.actor, room: e.room, status: e.status, payload: e.payload }));
     }
     default:
@@ -94,48 +100,45 @@ export async function runOpsTool(unitId: string, name: string, args: Record<stri
 
 /* -------------------------- deterministic router --------------------------- */
 
-const TRADE_WORDS: [RegExp, string][] = [
-  [/carpent|cabinet|wardrobe|laminate|hinge/i, "CARPENTRY"],
-  [/wet|tile|tiling|quartz|backsplash/i, "WET_WORKS_TILING"],
-  [/plumb|sanitary|shower|leak/i, "PLUMBING_SANITARY"],
-  [/electric|socket|power/i, "ELECTRICAL"],
-  [/paint|glaz/i, "PAINTING_GLAZING"],
-];
-
-async function localRouter(unitId: string, q: string) {
+async function localRouter(insp: Inspection, q: string) {
   const calls: { name: string; args: any; result: any }[] = [];
   const call = async (name: string, args: any) => {
-    const result = await runOpsTool(unitId, name, args);
+    const result = await runOpsTool(insp.id, name, args);
     calls.push({ name, args, result });
     return result as any;
   };
-  const fmt = (list: any[]) => (list.length ? list.map((s) => `${s.ref} · ${s.room} · ${s.title}${s.sgd != null ? ` · S$${s.sgd}` : ""} · ${s.decision}`).join("\n") : "None.");
-  if (/exposure|total|sgd|\$|cost|retention|holdback|money/i.test(q)) {
-    const r = await call("calculate_retention_exposure", {});
-    return { answer: `Total rework exposure: S$${r.total_rework_exposure_sgd.toLocaleString()} across ${Object.keys(r.by_trade).length} trade(s). 5% retention on the S$${r.contract_sgd.toLocaleString()} contract = S$${r.retention_5pct_sgd.toLocaleString()}.${r.unassessed_snags ? ` ${r.unassessed_snags} snag(s) still being assessed.` : ""}`, calls };
+  const cur = insp.currency;
+  const fmt = (list: any[]) => (list.length ? list.map((f) => `${f.ref} · ${f.room} · ${f.title}${f.cost != null ? ` · ${cur} ${f.cost}` : ""} · ${f.decision}`).join("\n") : "None.");
+  if (/cost|total|\$|money|price|retention|holdback/i.test(q)) {
+    const r = await call("summarize_costs", {});
+    return { answer: `Ops-entered costs: ${cur} ${r.total_entered_cost.toLocaleString()} across ${Object.keys(r.by_category).length} categor(ies). ${r.findings_without_cost} finding(s) still need a cost from Ops.${r.retention ? ` Contract retention (${r.retention.pct}%) = ${cur} ${r.retention.amount.toLocaleString()}.` : ""}`, calls };
   }
-  if (/timeline|audit|history|log|happened/i.test(q)) {
+  if (/timeline|audit|history|log|happened|hash/i.test(q)) {
     const r = await call("get_audit_timeline", { limit: 12 });
     return { answer: r.map((e: any) => `#${e.seq} ${e.type}${e.room ? ` · ${e.room}` : ""}`).join("\n") || "No events yet.", calls };
   }
-  const trade = TRADE_WORDS.find(([re]) => re.test(q))?.[1];
-  const status = /undecided|pending|open|waiting|not decided/i.test(q) ? "undecided" : /dlp/i.test(q) ? "ACCEPT_DLP" : /fix/i.test(q) ? "FIX_ON_SITE" : undefined;
-  const severity = /critical/i.test(q) ? "CRITICAL" : /major/i.test(q) ? "MAJOR" : /minor/i.test(q) ? "MINOR" : undefined;
+  const t = insp.template;
+  const ql = q.toLowerCase();
+  const category = t.categories.find((c) => c.label.toLowerCase().split(/[^a-z]+/).some((w) => w.length > 3 && ql.includes(w)))?.id;
+  const resolution = t.resolutions.find((r) => ql.includes(r.label.toLowerCase().split(" ")[0]))?.id;
+  const status = /undecided|pending|open|waiting|not decided/i.test(q) ? "undecided" : resolution;
+  const severity = t.severities.find((s) => ql.includes(s.label.toLowerCase()))?.id;
   let r: any[];
-  if (trade || status) {
-    r = await call("filter_by_trade_or_status", { trade, status });
-    if (severity) r = r.filter((s) => s.severity === severity);
-  } else r = await call("query_snags", { severity });
+  if (category || status) {
+    r = await call("filter_by_category_or_status", { category, status });
+    if (severity) r = r.filter((f) => f.severity === severity);
+  } else r = await call("query_findings", { severity });
   return { answer: fmt(r), calls };
 }
 
 /* ------------------------------ gemini loop ------------------------------- */
 
-export async function askSite(unitId: string, question: string) {
-  const unit = await mustUnit(unitId);
-  if (!ctx.ai) return { mode: "local-router" as const, model: null, ...(await localRouter(unitId, question)) };
+export async function askInspection(inspectionId: string, question: string) {
+  const insp = await mustInspection(inspectionId);
+  if (!ctx.ai) return { mode: "local-router" as const, model: null, ...(await localRouter(insp, question)) };
   const calls: { name: string; args: any; result: any }[] = [];
   const contents: Content[] = [{ role: "user", parts: [{ text: question }] }];
+  const v = insp.template.vocabulary;
   try {
     for (let i = 0; i < 5; i++) {
       const res = await withTimeout(
@@ -144,28 +147,28 @@ export async function askSite(unitId: string, question: string) {
           contents,
           config: {
             temperature: 0.1,
-            tools: [{ functionDeclarations: decl }],
-            systemInstruction: `You are the site assistant for ${unit.parties.mainCon} at ${unit.name}. Answer the supervisor in 1–4 crisp lines using ONLY data from the tools. Use snag refs (SN-001) and S$ amounts. Today is ${new Date().toDateString()}.`,
+            tools: [{ functionDeclarations: declFor(insp) }],
+            systemInstruction: `You are the ${v.ops} assistant for ${insp.parties.ops} on "${insp.title}" (${insp.template.name}). Answer in 1–4 crisp lines using ONLY data from the tools. Use refs like ${v.findingPrefix}-001. Only quote costs that Ops entered (summarize_costs); never estimate costs yourself. Today is ${new Date().toDateString()}.`,
           },
         }),
         20_000,
         "ops assistant",
       );
       const fcs = res.functionCalls ?? [];
-      if (!fcs.length) return { mode: "gemini-4-neon" as const, model: config.opsModel, answer: res.text ?? "", calls };
+      if (!fcs.length) return { mode: "gemini" as const, model: config.opsModel, answer: res.text ?? "", calls };
       contents.push(res.candidates?.[0]?.content ?? { role: "model", parts: fcs.map((fc) => ({ functionCall: fc })) });
       const parts = [];
       for (const fc of fcs) {
-        const result = await runOpsTool(unitId, fc.name ?? "", (fc.args ?? {}) as any);
+        const result = await runOpsTool(inspectionId, fc.name ?? "", (fc.args ?? {}) as any);
         calls.push({ name: fc.name ?? "", args: fc.args, result });
         parts.push({ functionResponse: { id: fc.id, name: fc.name, response: { output: result } } });
       }
       contents.push({ role: "user", parts });
     }
-    return { mode: "gemini-4-neon" as const, model: config.opsModel, answer: "Stopped after 5 tool rounds.", calls };
+    return { mode: "gemini" as const, model: config.opsModel, answer: "Stopped after 5 tool rounds.", calls };
   } catch (e: any) {
     console.warn("[ops] gemini failed, using local router:", e?.message ?? e);
-    const r = await localRouter(unitId, question);
+    const r = await localRouter(insp, question);
     return { mode: "local-router" as const, model: null, ...r, note: String(e?.message ?? e).slice(0, 200) };
   }
 }

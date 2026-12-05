@@ -1,45 +1,54 @@
 import { useEffect, useState } from "react";
-import { QrCode, RotateCcw, Loader2, X, CheckCircle2, ShieldCheck, ScanSearch, Grid3X3, ExternalLink, Smartphone, HardHat, Home, Zap, Eye, Headphones } from "lucide-react";
-import { useUnit } from "../lib/useUnit";
+import { QrCode, RotateCcw, Loader2, X, CheckCircle2, ShieldCheck, ScanSearch, ExternalLink, Smartphone, HardHat, Home, Zap, Eye, Headphones } from "lucide-react";
+import { useInspection } from "../lib/useInspection";
 import { api } from "../lib/api";
+import type { OrgSummary } from "../lib/types";
 import { EventTicker } from "../components/EventTicker";
 import { GeminiBadge, Logo, StorageBadge, cx } from "../components/ui";
 
-interface Info { unitId: string; name: string; tokens: { inspector: string; owner: string }; urls: { walk: string; ops: string; unit: string } }
+interface Info {
+  inspectionId: string; title: string; orgId: string; tokens: { worker: string; client: string };
+  scenarios: { id: string; label: string; tone: "pass" | "known" | "finding" }[];
+  urls: { walk: string; ops: string; client: string };
+}
 
-const SCENARIOS = [
-  { id: "pass_kitchen", label: "Pass Check: Kitchen Hinges & Sockets", icon: CheckCircle2, tone: "emerald" },
-  { id: "waived_pendant", label: "Waived Issue: Capped Pendant Light", sub: "drops alarm", icon: ShieldCheck, tone: "slate" },
-  { id: "quartz_gap", label: "Proactive Snag: 4mm Quartz Gap + Photo", icon: ScanSearch, tone: "red" },
-  { id: "hollow_tile", label: "Proactive Snag: Hollow Bathroom Tile + Photo", icon: Grid3X3, tone: "red" },
-] as const;
+const TONE_ICON = { pass: CheckCircle2, known: ShieldCheck, finding: ScanSearch } as const;
 
+/** Judge studio: worker phone, ops console and client portal for one inspection, side by side. */
 export default function Studio() {
-  const { state, connected } = useUnit("/api/ops/state", "role=studio");
+  const [inspectionId, setInspectionId] = useState(() => new URLSearchParams(location.search).get("inspection") ?? "skyterrace-88b-14-22");
+  const { state, connected } = useInspection(`/api/inspections/${inspectionId}/state`, `role=studio&inspection=${encodeURIComponent(inspectionId)}`);
   const [info, setInfo] = useState<Info | null>(null);
+  const [orgs, setOrgs] = useState<OrgSummary[]>([]);
   const [qr, setQr] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [resetKey, setResetKey] = useState(0);
 
   useEffect(() => {
-    void api<Info>("/api/demo/info").then(setInfo);
+    void api<{ orgs: OrgSummary[] }>("/api/orgs").then((r) => setOrgs(r.orgs));
   }, []);
+  useEffect(() => {
+    setInfo(null);
+    void api<Info>(`/api/demo/info?inspection=${encodeURIComponent(inspectionId)}`).then(setInfo);
+    history.replaceState(null, "", `/?inspection=${encodeURIComponent(inspectionId)}`);
+  }, [inspectionId]);
 
   const run = async (id: string) => {
     setBusy(id);
     try {
-      await api(`/api/demo/simulate/${id}`, { method: "POST" });
+      await api(`/api/demo/${inspectionId}/simulate/${id}`, { method: "POST" });
     } finally {
       setBusy(null);
     }
   };
   const reset = async () => {
-    if (!confirm("Reset the demo unit? This clears all snags, checks, events and reports.")) return;
+    if (!confirm("Reset this demo inspection? This clears its findings, checks, events and reports.")) return;
     setBusy("reset");
-    await api("/api/demo/reset", { method: "POST" });
+    await api(`/api/demo/reset?inspection=${encodeURIComponent(inspectionId)}`, { method: "POST" });
     setResetKey((k) => k + 1);
     setBusy(null);
   };
+  const v = state?.inspection.template.vocabulary;
 
   const t = state?.telemetry ?? {};
   const isLocalhost = /localhost|127\.0\.0\.1/.test(location.host);
@@ -50,12 +59,21 @@ export default function Studio() {
       <header className="flex flex-wrap items-center gap-3 border-b border-white/10 px-4 py-2.5">
         <Logo dark />
         <div className="hidden font-mono text-[10.5px] leading-tight text-slate-500 lg:block">
-          Speak & Show → Proactive Capture → Gemini 4 Neon → Ops Tap → Hear
-          <div className="text-slate-400">{info?.name}</div>
+          Speak & Show → Proactive Capture → Gemini → Ops Tap → Hear
+          <div className="text-slate-400">{state?.inspection.template.name}</div>
         </div>
+        <select value={inspectionId} onChange={(e) => setInspectionId(e.target.value)} className="rounded-lg border border-white/15 bg-[#0d1220] px-2 py-1.5 text-[12px] text-slate-200">
+          {orgs.map((o) => (
+            <optgroup key={o.id} label={o.name}>
+              {o.inspections.map((i) => (
+                <option key={i.id} value={i.id}>{i.title} ({i.status.replace("_", " ")})</option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <Latency label="Live Tool" icon={Zap} v={t.liveTool} />
-          <Latency label="Gemini 4 Neon Vision" icon={Eye} v={t.neonVision} />
+          <Latency label="Gemini Vision" icon={Eye} v={t.vision} />
           <Latency label="Earbud Steering" icon={Headphones} v={t.earbudSteering} />
           <div className="mx-1 h-5 w-px bg-white/10" />
           <GeminiBadge p={state?.platform} dark />
@@ -65,7 +83,7 @@ export default function Studio() {
             <QrCode className="h-4 w-4" /> Pair phone
           </button>
           <button onClick={reset} className="flex items-center gap-1.5 rounded-lg border border-white/15 px-2.5 py-1.5 text-[12px] font-semibold hover:bg-white/5">
-            {busy === "reset" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />} Reset Demo Unit
+            {busy === "reset" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />} Reset
           </button>
         </div>
       </header>
@@ -73,41 +91,44 @@ export default function Studio() {
       {/* simulation bar */}
       <div className="flex flex-wrap items-center gap-2 border-b border-white/10 bg-[#0d1220] px-4 py-2">
         <span className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-amber-400">Quick judge simulation</span>
-        {SCENARIOS.map((s) => (
-          <button
-            key={s.id}
-            disabled={!!busy}
-            onClick={() => run(s.id)}
-            className={cx(
-              "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold transition active:scale-[0.97] disabled:opacity-50",
-              s.tone === "emerald" && "border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10",
-              s.tone === "slate" && "border-white/15 text-slate-300 hover:bg-white/5",
-              s.tone === "red" && "border-red-500/40 text-red-300 hover:bg-red-500/10",
-            )}
-          >
-            {busy === s.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <s.icon className="h-3.5 w-3.5" />}
-            {s.label}
-            {"sub" in s && <span className="font-mono text-[10px] opacity-60">({s.sub})</span>}
-          </button>
-        ))}
-        <span className="ml-auto hidden font-mono text-[10.5px] text-slate-500 xl:block">Same tools as the live agent · local sample photos · real Gemini 4 Neon when keyed</span>
+        {info?.scenarios.map((s) => {
+          const Icon = TONE_ICON[s.tone];
+          return (
+            <button
+              key={s.id}
+              disabled={!!busy}
+              onClick={() => run(s.id)}
+              className={cx(
+                "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold transition active:scale-[0.97] disabled:opacity-50",
+                s.tone === "pass" && "border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10",
+                s.tone === "known" && "border-white/15 text-slate-300 hover:bg-white/5",
+                s.tone === "finding" && "border-red-500/40 text-red-300 hover:bg-red-500/10",
+              )}
+            >
+              {busy === s.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Icon className="h-3.5 w-3.5" />}
+              {s.label}
+            </button>
+          );
+        })}
+        {info && !info.scenarios.length && <span className="font-mono text-[11px] text-slate-500">No scripted scenarios for this inspection — use the phone.</span>}
+        <span className="ml-auto hidden font-mono text-[10.5px] text-slate-500 xl:block">Same tools as the live agent · local sample photos · real Gemini when keyed</span>
       </div>
 
       {/* 3 panes */}
       {info && (
         <div key={resetKey} className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[400px_minmax(0,1fr)_minmax(0,1fr)]">
-          <Pane n={1} title="Inspector Phone + Live Eyes" icon={Smartphone} href={info.urls.walk}>
+          <Pane n={1} title={`${v?.worker ?? "Worker"} Phone + Live Eyes`} icon={Smartphone} href={info.urls.walk}>
             <div className="flex h-full items-start justify-center overflow-hidden bg-[#06080d] py-2">
               <div className="h-full max-h-[860px] w-[372px] overflow-hidden rounded-[34px] border-[6px] border-[#1d2433] shadow-2xl shadow-black">
-                <iframe src={`/walk/${info.tokens.inspector}?embed=1`} allow="microphone; camera; autoplay" className="h-full w-full" title="walk" />
+                <iframe src={`/walk/${info.tokens.worker}?embed=1`} allow="microphone; camera; autoplay" className="h-full w-full" title="walk" />
               </div>
             </div>
           </Pane>
-          <Pane n={2} title="Main-Con Ops Console" icon={HardHat} href={info.urls.ops}>
-            <iframe src="/ops?embed=1" className="h-full w-full bg-white" title="ops" />
+          <Pane n={2} title={`${v?.ops ?? "Ops"} Console`} icon={HardHat} href={info.urls.ops}>
+            <iframe src={`/ops/${info.inspectionId}?embed=1`} className="h-full w-full bg-white" title="ops" />
           </Pane>
-          <Pane n={3} title="Homeowner Manifest + Managed Agent Pack" icon={Home} href={info.urls.unit}>
-            <iframe src={`/unit/${info.tokens.owner}?embed=1`} className="h-full w-full bg-white" title="unit" />
+          <Pane n={3} title={`${v?.client ?? "Client"} Portal + Record`} icon={Home} href={info.urls.client}>
+            <iframe src={`/client/${info.tokens.client}?embed=1`} className="h-full w-full bg-white" title="client" />
           </Pane>
         </div>
       )}
@@ -126,13 +147,13 @@ export default function Studio() {
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <p className="mt-1 text-[13px] text-slate-600">Scan to open the inspector field app with earbuds + Live Eyes.</p>
+            <p className="mt-1 text-[13px] text-slate-600">Scan to open the field app with earbuds + Live Eyes.</p>
             <img src={`/api/qr?url=${encodeURIComponent(info.urls.walk)}`} className="mx-auto my-4 w-60" alt="QR to /walk" />
             <div className="break-all rounded-lg bg-slate-100 p-2 font-mono text-[11px]">{info.urls.walk}</div>
             {isLocalhost && <p className="mt-2 font-mono text-[11px] text-amber-700">You're on localhost — phones can't reach it. Use the Cloud Run URL (or set PUBLIC_BASE_URL). Mic/camera need HTTPS.</p>}
             <div className="mt-3 grid grid-cols-2 gap-2 text-[12px]">
               <a href={info.urls.ops} target="_blank" className="flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5">/ops <ExternalLink className="h-3 w-3" /></a>
-              <a href={info.urls.unit} target="_blank" className="flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5">/unit <ExternalLink className="h-3 w-3" /></a>
+              <a href={info.urls.client} target="_blank" className="flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5">/client <ExternalLink className="h-3 w-3" /></a>
             </div>
           </div>
         </div>

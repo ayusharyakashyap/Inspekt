@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { Scan } from "lucide-react";
-import type { Snag } from "../lib/types";
+import type { Finding } from "../lib/types";
 import { mediaUrl } from "../lib/api";
 import { cx } from "./ui";
 
-/** HD defect photo with a CAD-style SVG precision callout over Gemini's [ymin,xmin,ymax,xmax] 0..1000 box. */
-export function BBoxPhoto({ snag, className }: { snag: Snag; className?: string }) {
+/** HD evidence photo with a CAD-style SVG precision callout over Gemini's [ymin,xmin,ymax,xmax] 0..1000 box. */
+export function BBoxPhoto({ finding, className }: { finding: Finding; className?: string }) {
   const [show, setShow] = useState(true);
-  const b = snag.bounding_box;
-  if (!snag.photoKey)
+  const b = finding.boundingBox;
+  if (!finding.photoKey)
     return (
       <div className={cx("grid aspect-[4/3] place-items-center rounded-lg border border-dashed border-slate-300 bg-slate-50 text-center font-mono text-[11px] text-slate-400", className)}>
         <div>
@@ -22,16 +22,16 @@ export function BBoxPhoto({ snag, className }: { snag: Snag; className?: string 
   const labelLeft = x + w / 2 > 50;
   return (
     <div className={cx("group relative aspect-[4/3] overflow-hidden rounded-lg bg-slate-900", className)}>
-      <img src={mediaUrl(snag.photoKey)} alt={snag.title} className="h-full w-full object-cover" />
+      <img src={mediaUrl(finding.photoKey)} alt={finding.title} className="h-full w-full object-cover" />
       {b && show && (
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full">
           <defs>
-            <mask id={`m-${snag.id}`}>
+            <mask id={`m-${finding.id}`}>
               <rect width="100" height="100" fill="white" />
               <rect x={x} y={y} width={w} height={h} fill="black" />
             </mask>
           </defs>
-          <rect width="100" height="100" fill="rgba(11,15,23,0.38)" mask={`url(#m-${snag.id})`} />
+          <rect width="100" height="100" fill="rgba(11,15,23,0.38)" mask={`url(#m-${finding.id})`} />
           <rect x={x} y={y} width={w} height={h} fill="none" stroke="#EF4444" strokeWidth="0.45" vectorEffect="non-scaling-stroke" style={{ strokeWidth: 1.5 }} />
           {/* corner ticks */}
           {[
@@ -49,12 +49,12 @@ export function BBoxPhoto({ snag, className }: { snag: Snag; className?: string 
           className="pointer-events-none absolute -translate-y-1/2 rounded bg-red-500 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white shadow"
           style={{ top: `${y + h / 2}%`, ...(labelLeft ? { right: `${100 - x + 4}%` } : { left: `${x + w + 4}%` }) }}
         >
-          {snag.ref}
-          {snag.spec_code ? ` · ${snag.spec_code}` : ""}
+          {finding.ref}
+          {finding.checklistCode ? ` · ${finding.checklistCode}` : ""}
         </div>
       )}
       <div className="absolute left-2 top-2 flex gap-1.5 font-mono text-[10px]">
-        <span className="rounded bg-black/60 px-1.5 py-0.5 text-white">{snag.ref}</span>
+        <span className="rounded bg-black/60 px-1.5 py-0.5 text-white">{finding.ref}</span>
         {b && <span className="rounded bg-black/60 px-1.5 py-0.5 text-amber-300">[{b.ymin},{b.xmin},{b.ymax},{b.xmax}]</span>}
       </div>
       {b && (

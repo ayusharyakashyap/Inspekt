@@ -13,6 +13,9 @@ if [[ -f .env ]]; then set -a; source <(grep -E '^(GEMINI_[A-Z_]+|FIRESTORE_DATA
 [[ -z "${GEMINI_API_KEY:-}" || "${GEMINI_API_KEY}" == "your_gemini_api_key_here" ]] && echo "⚠ GEMINI_API_KEY not set in .env — app will deploy in graceful-fallback mode."
 
 BUCKET="${GCS_BUCKET:-inspekt-evidence-${PROJECT_ID}}"
+# Cost control on a $50 credit: scale to zero by default (~free when idle).
+# For judging day keep one warm instance: MIN_INSTANCES=1 ./deploy.sh <project>   (≈ US$1.7/day at 1 vCPU / 512Mi, always-on CPU)
+MIN_INSTANCES="${MIN_INSTANCES:-0}"
 FIRESTORE_DATABASE="${FIRESTORE_DATABASE:-(default)}"
 echo "▶ project=${PROJECT_ID} region=${REGION} bucket=gs://${BUCKET} firestore=${FIRESTORE_DATABASE}"
 gcloud config set project "${PROJECT_ID}" >/dev/null
@@ -51,9 +54,9 @@ gcloud run deploy "${SERVICE}" \
   --source . \
   --region "${REGION}" \
   --allow-unauthenticated \
-  --min-instances 1 --max-instances 1 \
+  --min-instances "${MIN_INSTANCES}" --max-instances 1 \
   --concurrency 200 --session-affinity \
-  --memory 1Gi --cpu 2 --no-cpu-throttling \
+  --memory 512Mi --cpu 1 --no-cpu-throttling \
   --timeout 3600 \
   --set-env-vars "^@^${ENV_VARS//,/@}" \
   --quiet

@@ -3,14 +3,15 @@ import { hhmmss } from "../lib/api";
 import { cx } from "./ui";
 
 const TONE: Record<string, string> = {
-  snag_opened: "text-red-600",
-  snag_assessed: "text-sky-700",
+  finding_opened: "text-red-600",
+  finding_assessed: "text-sky-700",
   ops_decision: "text-emerald-700",
-  acknowledged_waiver: "text-slate-500",
+  cost_set: "text-emerald-700",
+  known_condition_acknowledged: "text-slate-500",
   check_passed: "text-emerald-600",
   room_entered: "text-amber-700",
   evidence_uploaded: "text-violet-700",
-  handover_pack_generated: "text-emerald-700",
+  record_generated: "text-emerald-700",
 };
 
 function summary(e: EventDoc) {
@@ -18,11 +19,12 @@ function summary(e: EventDoc) {
   switch (e.event_type) {
     case "room_entered": return `→ ${e.room}`;
     case "check_passed": return p.item;
-    case "acknowledged_waiver": return `${p.waiverId} · ${p.description}`;
-    case "snag_opened": return `${p.ref} · ${p.description}`;
-    case "evidence_uploaded": return `${p.photo ? "photo" : ""}${p.clip ? " + 5s clip" : ""} → ${String(p.photo ?? p.clip ?? "").split("/snags/")[0]}`;
-    case "snag_assessed": return `${p.severity} · S$${p.sgd} · ${p.mode}`;
-    case "ops_decision": return `${p.ref} · ${p.decision} · earbuds:${p.steeredVia}`;
+    case "known_condition_acknowledged": return `${p.knownConditionId} (${p.source}) · ${p.description}`;
+    case "finding_opened": return `${p.ref} · ${p.description}`;
+    case "evidence_uploaded": return `${p.ref ?? ""} · ${(p.evidence ?? []).map((x: any) => `${x.kind} sha256:${String(x.sha256).slice(0, 10)}…`).join(" + ")}`;
+    case "finding_assessed": return `${p.ref ?? ""} · ${p.severity} · ${p.category} · ${p.mode}`;
+    case "ops_decision": return `${p.ref} · ${p.decision}${p.steeredVia ? ` · earbuds:${p.steeredVia}` : ""}`;
+    case "cost_set": return `${p.ref} · ${p.amount == null ? "cleared" : `${p.currency} ${p.amount}`}`;
     case "decision_duplicate_ignored": return `idempotent · standing ${p.standing}`;
     case "ops_query": return `“${p.question}” · ${p.mode}`;
     default: return Object.values(p).filter((v) => typeof v === "string").slice(0, 2).join(" · ");

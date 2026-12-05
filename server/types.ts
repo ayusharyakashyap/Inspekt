@@ -1,45 +1,165 @@
-export type Severity = "CRITICAL" | "MAJOR" | "MINOR" | "COSMETIC";
-export type Trade = "WET_WORKS_TILING" | "CARPENTRY" | "PLUMBING_SANITARY" | "ELECTRICAL" | "PAINTING_GLAZING";
-export type DecisionType = "FIX_ON_SITE" | "ACCEPT_DLP" | "REQUEST_CLOSEUP";
+/**
+ * Inspekt domain model.
+ *
+ *   Org ─┬─ InspectionTemplate (per org × inspection type: rooms, checklist, severities, categories, resolutions)
+ *        ├─ Property
+ *        └─ Inspection (one visit; freezes a snapshot of its template) ─┬─ Finding (+ evidence with SHA-256)
+ *                                                                       ├─ Check
+ *                                                                       ├─ EventDoc (append-only)
+ *                                                                       └─ Report
+ *
+ * Nothing in the code knows about BTOs, movers or tenancies — that all lives in template data (server/seed.ts).
+ */
 
-export interface SpecItem {
+export type Role = "worker" | "ops" | "client";
+
+export type InspectionType =
+  | "renovation_handover"
+  | "pre_handover"
+  | "move_in"
+  | "move_out"
+  | "pre_pack"
+  | "unpack";
+
+export type OrgKind = "renovation_contractor" | "property_agency" | "movers";
+
+export interface Org {
+  id: string;
+  name: string;
+  kind: OrgKind;
+  currency: string;
+}
+
+export interface Property {
+  id: string;
+  orgId: string;
+  name: string;
+  address: string;
+  client: string;
+}
+
+/* ------------------------------- templates -------------------------------- */
+
+export interface SeverityDef {
+  id: string;
+  label: string;
+  description: string;
+  /** Days ops has to resolve a finding of this severity (optional, drives the SLA schedule in reports). */
+  slaDays?: number;
+  /** UI color hint. */
+  tone: "critical" | "major" | "minor" | "cosmetic";
+}
+
+export interface CategoryDef {
+  id: string;
+  label: string;
+  /** Crew / assignee suggestions shown as chips when ops picks a resolution with `withCrew`. */
+  crews?: string[];
+}
+
+export interface ChecklistItem {
   code: string;
   room: string;
   title: string;
-  tolerance: string;
-  conquasRef: string;
-  quoteSgd: number;
-  trade: Trade;
+  /** The standard / tolerance / expected condition the item is judged against. */
+  standard: string;
+  /** Optional external reference (e.g. "BCA CONQUAS §4.1", "Tenancy clause 7(b)"). */
+  reference?: string;
+  category: string;
+  /** Words that hint an utterance is about this item (local fallback matching only). */
+  keywords?: string[];
+  /** Used only when Gemini is unavailable. */
+  fallback?: { severity: string; finding: string };
 }
 
-export interface Waiver {
+export interface RoomDef {
+  id: string;
+  name: string;
+  aliases?: string[];
+  checklistCodes: string[];
+  plannedChecks: number;
+}
+
+export interface ResolutionDef {
+  id: string;
+  label: string;
+  /** What the worker hears. Placeholders: {ref} {title} {crew} {finding}. */
+  speak: string;
+  tone: "go" | "neutral" | "warn";
+  withCrew?: boolean;
+  /** Asks the worker's device to capture more evidence. */
+  requestsCapture?: boolean;
+  /** Counts as resolved/closed for progress. */
+  closes?: boolean;
+}
+
+export interface Vocabulary {
+  worker: string; // "Inspector" | "Packer" | "Agent"
+  finding: string; // "Snag" | "Damage" | "Defect"
+  findings: string;
+  findingPrefix: string; // "SN" → SN-001
+  client: string; // "Homeowner" | "Tenant" | "Customer"
+  ops: string; // "Main-Con Ops" | "Agency Ops" | "Move Coordinator"
+  knownCondition: string; // "Waiver" | "Move-in condition" | "Pre-existing"
+  reportTitle: string;
+}
+
+export interface InspectionTemplate {
+  id: string;
+  orgId: string;
+  type: InspectionType;
+  name: string;
+  description: string;
+  version: number;
+  vocabulary: Vocabulary;
+  severities: SeverityDef[];
+  categories: CategoryDef[];
+  resolutions: ResolutionDef[];
+  rooms: RoomDef[];
+  checklist: ChecklistItem[];
+  /** Domain persona + standard for the Gemini assessor (e.g. "BCA CONQUAS-accredited assessor…"). */
+  assessorBrief: string;
+  /** Extra guidance appended to the Gemini Live system instruction. */
+  liveBrief: string;
+  /** This inspection type is compared against an earlier inspection of this type (e.g. move_out ← move_in). */
+  baselineType?: InspectionType;
+  /** Optional retention holdback for contract-based inspections (applied to ops-entered costs only). */
+  commercial?: { retentionPct: number };
+}
+
+/* ------------------------------- inspections ------------------------------ */
+
+/** A pre-existing, already-accepted condition (signed waiver, or a finding carried over from a baseline inspection). */
+export interface KnownCondition {
   id: string;
   room: string;
   text: string;
   keywords: string[];
   signedOff: string;
+  source: "waiver" | "baseline";
+  baselineFindingRef?: string;
 }
 
-export interface Room {
+export interface Inspection {
   id: string;
-  name: string;
-  specCodes: string[];
-  plannedChecks: number;
-}
-
-export interface Unit {
-  id: string;
-  name: string;
-  address: string;
-  contractSgd: number;
-  parties: { inspector: string; mainCon: string; homeowners: string };
-  rooms: Room[];
-  specs: SpecItem[];
-  waivers: Waiver[];
-  tokens: { inspector: string; owner: string };
+  orgId: string;
+  propertyId: string;
+  type: InspectionType;
+  title: string;
+  property: { name: string; address: string };
+  parties: { worker: string; ops: string; client: string };
+  status: "scheduled" | "in_progress" | "completed";
+  scheduledFor: string;
+  /** Frozen copy of the template at creation — the record shows exactly which standard was applied. */
+  template: InspectionTemplate;
+  knownConditions: KnownCondition[];
+  contractValue: number | null;
+  currency: string;
+  baselineInspectionId: string | null;
+  tokens: { worker: string; client: string };
   activeRoom: string | null;
   eventSeq: number;
-  snagSeq: number;
+  findingSeq: number;
   createdAt: string;
 }
 
@@ -50,8 +170,20 @@ export interface BBox {
   xmax: number;
 }
 
+export interface EvidenceItem {
+  kind: "photo" | "clip";
+  key: string;
+  /** SHA-256 of the exact bytes stored, hex. Recorded at upload, before anything else touches the file. */
+  sha256: string;
+  bytes: number;
+  contentType: string;
+  uploadedBy: string;
+  uploadedAt: string;
+}
+
 export interface Decision {
-  type: DecisionType;
+  /** A ResolutionDef id from the inspection's template. */
+  type: string;
   label: string;
   crew?: string;
   note?: string;
@@ -60,29 +192,46 @@ export interface Decision {
   steeredVia?: "live" | "speech_fallback" | "queued";
 }
 
-export interface Snag {
+/** Set only by ops — the AI never proposes costs. */
+export interface CostEntry {
+  amount: number;
+  currency: string;
+  note?: string;
+  by: string;
+  at: string;
+}
+
+export type FindingSource = "live_voice" | "live_proactive_video" | "quick_snap" | "simulation";
+
+export interface Finding {
   id: string;
-  unitId: string;
+  inspectionId: string;
   seq: number;
   ref: string;
   room: string;
   transcript: string;
-  source: "live_voice" | "live_proactive_video" | "quick_snap" | "simulation";
+  source: FindingSource;
   status: "awaiting_evidence" | "assessing" | "assessed" | "needs_review";
   title: string;
-  severity: Severity | null;
-  trade: Trade | null;
-  spec_code: string | null;
-  spec_clause_cited: string | null;
-  estimated_rectification_sgd: number | null;
-  dlp_claim_sentence: string | null;
-  bounding_box: BBox | null;
-  rationale?: string | null;
+  /** SeverityDef id from the template. */
+  severity: string | null;
+  /** CategoryDef id from the template. */
+  category: string | null;
+  checklistCode: string | null;
+  /** Standard / clause the finding is judged against, with observed vs expected. */
+  standardCited: string | null;
+  /** One formal sentence suitable for the written record / a notice to the responsible party. */
+  recordNote: string | null;
+  boundingBox: BBox | null;
+  rationale: string | null;
+  /** Latest photo / clip (convenience for UI); full history is in `evidence`. */
   photoKey: string | null;
   clipKey: string | null;
-  assessMode: "gemini-4-neon" | "fast-fallback" | "heuristic" | null;
-  assessModel?: string | null;
+  evidence: EvidenceItem[];
+  assessMode: "gemini" | "fast-fallback" | "heuristic" | null;
+  assessModel: string | null;
   assessLatencyMs: number | null;
+  cost: CostEntry | null;
   decision: Decision | null;
   decisionHistory: Decision[];
   createdAt: string;
@@ -91,18 +240,18 @@ export interface Snag {
 
 export interface Check {
   id: string;
-  unitId: string;
+  inspectionId: string;
   room: string;
   item: string;
-  specCode: string | null;
-  status: "pass" | "acknowledged_waiver";
-  waiverId?: string | null;
+  checklistCode: string | null;
+  status: "pass" | "known_condition";
+  knownConditionId?: string | null;
   createdAt: string;
 }
 
 export interface EventDoc {
   id: string;
-  unit_id: string;
+  inspection_id: string;
   seq: number;
   event_type: string;
   actor: string;
@@ -123,9 +272,9 @@ export interface ReportStep {
 
 export interface Report {
   id: string;
-  unitId: string;
+  inspectionId: string;
   status: "running" | "completed" | "failed";
-  mode: "managed-agent" | "neon-synthesis" | "deterministic-template" | null;
+  mode: "managed-agent" | "gemini-synthesis" | "deterministic-template" | null;
   interactionId: string | null;
   steps: ReportStep[];
   htmlKey: string | null;

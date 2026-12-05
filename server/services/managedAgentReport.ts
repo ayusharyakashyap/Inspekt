@@ -1,9 +1,9 @@
 /**
- * Official BCA / DLP Handover Pack.
+ * Inspection record ("proof record") generation.
  * Primary: Gemini Managed Agent via ai.interactions.create({ agent, environment: "remote", background: true }),
- * polled with ai.interactions.get(id) so /unit renders a live steps timeline.
- * Fallback (agent unavailable / >MANAGED_AGENT_TIMEOUT_MS): gemini-4-neon structured synthesis, then a
- * deterministic template. Money math is always computed deterministically and the engine is labelled.
+ * polled with ai.interactions.get(id) so the client portal renders a live steps timeline.
+ * Fallback (agent unavailable / >MANAGED_AGENT_TIMEOUT_MS): Gemini structured synthesis, then a deterministic template.
+ * All numbers are computed deterministically from Ops-entered data; the engine that wrote the narrative is labelled.
  */
 import { randomUUID } from "node:crypto";
 import { Type } from "@google/genai";
@@ -11,8 +11,8 @@ import { ctx, withTimeout } from "../ctx.js";
 import { config } from "../config.js";
 import { hub } from "../hub.js";
 import type { Report, ReportStep } from "../types.js";
-import { logEvent, mustUnit } from "./snagEngine.js";
-import { computePackMath, deterministicNarrative, renderReportHtml, type Narrative } from "./reportTemplate.js";
+import { logEvent, mustInspection } from "./findingEngine.js";
+import { computeRecordMath, deterministicNarrative, renderRecordHtml, type Narrative } from "./reportTemplate.js";
 
 const now = () => new Date().toISOString();
 
@@ -20,11 +20,11 @@ const NARRATIVE_SCHEMA = {
   type: Type.OBJECT,
   properties: {
     executive_summary: { type: Type.STRING },
-    trade_notes: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: { trade: { type: Type.STRING }, note: { type: Type.STRING } }, required: ["trade", "note"] } },
-    payment_recommendation: { type: Type.STRING },
+    category_notes: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: { category: { type: Type.STRING }, note: { type: Type.STRING } }, required: ["category", "note"] } },
+    recommendation: { type: Type.STRING },
     closing_statement: { type: Type.STRING },
   },
-  required: ["executive_summary", "trade_notes", "payment_recommendation", "closing_statement"],
+  required: ["executive_summary", "category_notes", "recommendation", "closing_statement"],
 };
 
 function parseNarrative(text: string): Narrative | null {
@@ -32,7 +32,7 @@ function parseNarrative(text: string): Narrative | null {
   if (!m) return null;
   try {
     const j = JSON.parse(m[0]);
-    if (typeof j.executive_summary === "string" && Array.isArray(j.trade_notes)) return j as Narrative;
+    if (typeof j.executive_summary === "string" && Array.isArray(j.category_notes)) return j as Narrative;
   } catch {}
   return null;
 }
@@ -57,31 +57,33 @@ function describeStep(s: any): Omit<ReportStep, "id" | "at"> | null {
   }
 }
 
-export async function startHandoverPack(unitId: string, mediaBase: string) {
-  const report: Report = { id: randomUUID(), unitId, status: "running", mode: null, interactionId: null, steps: [], htmlKey: null, summary: null, createdAt: now(), completedAt: null };
+export async function startRecord(inspectionId: string, mediaBase: string) {
+  const report: Report = { id: randomUUID(), inspectionId, status: "running", mode: null, interactionId: null, steps: [], htmlKey: null, summary: null, createdAt: now(), completedAt: null };
   await ctx.data.putReport(report);
-  hub.broadcast(unitId, { type: "report", report });
-  void runPack(unitId, report.id, mediaBase);
+  hub.broadcast(inspectionId, { type: "report", report });
+  void runRecord(inspectionId, report.id, mediaBase);
   return report;
 }
 
-async function runPack(unitId: string, reportId: string, mediaBase: string) {
+async function runRecord(inspectionId: string, reportId: string, mediaBase: string) {
   const steps: ReportStep[] = [];
   const push = async (s: Omit<ReportStep, "id" | "at">, patch: Partial<Report> = {}) => {
     steps.push({ id: randomUUID(), at: now(), ...s });
-    const r = await ctx.data.patchReport(unitId, reportId, { steps, ...patch });
-    hub.broadcast(unitId, { type: "report", report: r });
+    const r = await ctx.data.patchReport(inspectionId, reportId, { steps, ...patch });
+    hub.broadcast(inspectionId, { type: "report", report: r });
   };
   try {
-    const [unit, snags, checks, events] = await Promise.all([mustUnit(unitId), ctx.data.listSnags(unitId), ctx.data.listChecks(unitId), ctx.data.listEvents(unitId, 500)]);
-    const math = computePackMath(unit, snags);
+    const [insp, findings, checks, events] = await Promise.all([mustInspection(inspectionId), ctx.data.listFindings(inspectionId), ctx.data.listChecks(inspectionId), ctx.data.listEvents(inspectionId, 1000)]);
+    const t = insp.template;
+    const math = computeRecordMath(insp, findings);
     const payload = {
-      unit: { name: unit.name, address: unit.address, contract_sgd: unit.contractSgd, parties: unit.parties, specs: unit.specs, waivers: unit.waivers },
-      snags: snags.map((s) => ({ ref: s.ref, room: s.room, title: s.title, severity: s.severity, trade: s.trade, clause: s.spec_clause_cited, sgd: s.estimated_rectification_sgd, decision: s.decision?.type ?? null, dlp: s.dlp_claim_sentence })),
-      checks: checks.map((c) => ({ room: c.room, item: c.item, status: c.status, waiver: c.waiverId ?? null })),
+      inspection: { title: insp.title, type: insp.type, template: t.name, template_version: t.version, property: insp.property, parties: insp.parties, vocabulary: t.vocabulary, severities: t.severities, categories: t.categories, known_conditions: insp.knownConditions },
+      findings: findings.map((f) => ({ ref: f.ref, room: f.room, title: f.title, severity: f.severity, category: f.category, standard: f.standardCited, record_note: f.recordNote, ops_cost: f.cost?.amount ?? null, decision: f.decision?.label ?? null, evidence_sha256: f.evidence.map((e) => e.sha256) })),
+      checks: checks.map((c) => ({ room: c.room, item: c.item, status: c.status, known_condition: c.knownConditionId ?? null })),
       audit_events: events.map((e) => ({ seq: e.seq, type: e.event_type, room: e.room, status: e.status, at: e.created_at })),
+      deterministic_figures: math,
     };
-    await push({ kind: "info", title: "Event-sourced unit payload assembled", detail: `${snags.length} snags · ${checks.length} checks · ${events.length} audit events` });
+    await push({ kind: "info", title: "Event-sourced inspection payload assembled", detail: `${findings.length} ${t.vocabulary.findings.toLowerCase()} · ${checks.length} checks · ${events.length} audit events · ${findings.reduce((a, f) => a + f.evidence.length, 0)} hashed evidence files` });
 
     let narrative: Narrative | null = null;
     let mode: Report["mode"] = null;
@@ -93,9 +95,9 @@ async function runPack(unitId: string, reportId: string, mediaBase: string) {
       const deadline = Date.now() + config.managedAgentTimeoutMs;
       try {
         await push({ kind: "reasoning", title: `Launching managed agent ${config.managedAgent}`, detail: "environment: remote · background: true" });
-        const prompt = `You are preparing an Official BCA CONQUAS / Defect Liability Period Handover & Payment Release pack for a Singapore HDB BTO renovation.
-Use the remote sandbox to compute: per-trade SLA schedule (CRITICAL 1 day, MAJOR 3, MINOR 7, COSMETIC 14), total rework exposure, 5% retention holdback on the contract, and recommended holdback = max(5% retention, 1.5 x exposure of snags not fixed on site).
-Then reply with ONLY a JSON object: {"executive_summary": string, "trade_notes": [{"trade": string, "note": string}], "payment_recommendation": string, "closing_statement": string}.
+        const prompt = `You are preparing the "${t.vocabulary.reportTitle}" for a ${t.name} carried out by ${insp.parties.ops}.
+Use the remote sandbox to verify the deterministic figures provided (counts per severity and category, SLA due dates from each severity's slaDays, totals of costs ENTERED BY OPS, and contract holdback if present). Never estimate or invent costs.
+Then reply with ONLY a JSON object: {"executive_summary": string, "category_notes": [{"category": string, "note": string}], "recommendation": string, "closing_statement": string}.
 DATA:
 ${JSON.stringify(payload)}`;
         const created: any = await withTimeout(
@@ -129,7 +131,7 @@ ${JSON.stringify(payload)}`;
         if (interactionId) void (ctx.ai as any).interactions.cancel?.(interactionId).catch(() => undefined);
       }
     } else {
-      await push({ kind: "fallback", title: "No GEMINI_API_KEY → deterministic template", detail: "Managed agent and Gemini 4 Neon skipped" });
+      await push({ kind: "fallback", title: "No GEMINI_API_KEY → deterministic template", detail: "Managed agent and Gemini synthesis skipped" });
     }
 
     // 2) gemini-4-neon structured synthesis
@@ -139,14 +141,14 @@ ${JSON.stringify(payload)}`;
         const res = await withTimeout(
           ctx.ai.models.generateContent({
             model: config.opsModel,
-            contents: `Write the narrative sections of an Official BCA / DLP Handover & Payment Release report. Use these deterministic figures exactly: ${JSON.stringify(math)}. Data: ${JSON.stringify(payload)}`,
+            contents: `Write the narrative sections of a "${t.vocabulary.reportTitle}". Use the deterministic figures exactly; only mention costs that Ops entered; never estimate costs. Data: ${JSON.stringify(payload)}`,
             config: { responseMimeType: "application/json", responseSchema: NARRATIVE_SCHEMA, temperature: 0.2 },
           }),
           20_000,
           "neon synthesis",
         );
         narrative = JSON.parse(res.text ?? "{}");
-        mode = "neon-synthesis";
+        mode = "gemini-synthesis";
         engineLabel = `${config.opsModel} structured synthesis (fallback)`;
       } catch (e: any) {
         await push({ kind: "fallback", title: `${config.opsModel} synthesis failed → deterministic template`, detail: String(e?.message ?? e).slice(0, 240) });
@@ -155,24 +157,24 @@ ${JSON.stringify(payload)}`;
 
     // 3) deterministic
     if (!narrative) {
-      narrative = deterministicNarrative(unit, snags, math);
+      narrative = deterministicNarrative(insp, findings, math);
       mode = "deterministic-template";
       engineLabel = "Deterministic template (fallback)";
     }
 
-    await push({ kind: "math", title: "Trade SLA schedule & 5% retention holdback", detail: `Exposure S$${math.totalExposure} · holdback S$${math.recommendedHoldback} · releasable S$${math.releasableNow}` });
+    await push({ kind: "math", title: "Deterministic schedule & totals", detail: `${math.findings} items · ${math.open} open · Ops-entered cost ${math.currency} ${math.costTotal}${math.contract ? ` · holdback ${math.currency} ${math.contract.holdback}` : ""}` });
     const generatedAt = new Date(Date.now() + 8 * 3600_000).toISOString(); // SGT display
-    const html = renderReportHtml({ unit, snags, checks, math, narrative, mode: mode!, engineLabel, mediaBase, generatedAt });
-    const htmlKey = `units/${unitId}/reports/${reportId}.html`;
+    const html = renderRecordHtml({ insp, findings, checks, events, math, narrative, mode: mode!, engineLabel, mediaBase, generatedAt });
+    const htmlKey = `inspections/${inspectionId}/reports/${reportId}.html`;
     await ctx.media.put(htmlKey, Buffer.from(html, "utf8"), "text/html; charset=utf-8");
-    await push({ kind: "report", title: "Final report saved", detail: ctx.media.locate(htmlKey) }, {
+    await push({ kind: "report", title: "Final record saved", detail: ctx.media.locate(htmlKey) }, {
       status: "completed", mode, htmlKey, completedAt: now(),
-      summary: { engine: engineLabel, exposure: math.totalExposure, holdback: math.recommendedHoldback, releasable: math.releasableNow, snags: snags.length },
+      summary: { engine: engineLabel, findings: math.findings, open: math.open, costTotal: math.costTotal, currency: math.currency, holdback: math.contract?.holdback ?? null, releasable: math.contract?.releasable ?? null },
     });
-    await logEvent(unitId, "handover_pack_generated", mode ?? "system", null, { reportId, mode, htmlKey: ctx.media.locate(htmlKey) });
+    await logEvent(inspectionId, "record_generated", mode ?? "system", null, { reportId, mode, htmlKey: ctx.media.locate(htmlKey) });
   } catch (e: any) {
-    console.error("[pack] failed", e);
+    console.error("[record] failed", e);
     await push({ kind: "fallback", title: "Report generation failed", detail: String(e?.message ?? e) }, { status: "failed", error: String(e?.message ?? e), completedAt: now() });
-    await logEvent(unitId, "handover_pack_failed", "system", null, { reportId, error: String(e?.message ?? e) }, "needs_review");
+    await logEvent(inspectionId, "record_failed", "system", null, { reportId, error: String(e?.message ?? e) }, "needs_review");
   }
 }

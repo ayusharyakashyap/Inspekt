@@ -1,3 +1,5 @@
+import type { Inspection } from "./types";
+
 export async function api<T = any>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const { json, ...rest } = init ?? {};
   const res = await fetch(path, {
@@ -13,7 +15,7 @@ export async function api<T = any>(path: string, init?: RequestInit & { json?: u
 
 export const wsUrl = (p: string) => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${p}`;
 export const mediaUrl = (key: string | null | undefined) => (key ? `/media/${key.split("/").map(encodeURIComponent).join("/")}` : "");
-export const sgd = (n: number | null | undefined) => (n == null ? "—" : `S$${Math.round(n).toLocaleString("en-SG")}`);
+export const money = (currency: string, n: number | null | undefined) => (n == null ? "—" : `${currency} ${Math.round(n).toLocaleString("en-SG")}`);
 export const isEmbed = () => new URLSearchParams(location.search).has("embed");
 export const timeAgo = (iso: string) => {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -23,18 +25,7 @@ export const timeAgo = (iso: string) => {
 };
 export const hhmmss = (iso: string) => new Date(iso).toLocaleTimeString("en-SG", { hour12: false });
 
-export const TRADE_LABEL: Record<string, string> = {
-  WET_WORKS_TILING: "Wet Works / Tiling",
-  CARPENTRY: "Carpentry",
-  PLUMBING_SANITARY: "Plumbing / Sanitary",
-  ELECTRICAL: "Electrical",
-  PAINTING_GLAZING: "Painting / Glazing",
-};
-
-export const CREW: Record<string, string[]> = {
-  WET_WORKS_TILING: ["Tiler Ah Kow at #14-20 · 10m", "Tiler Muthu at Blk 88A · 25m"],
-  CARPENTRY: ["Carpenter Rahman at #12-18 · 15m", "Carpenter Jun Hao · tomorrow 9am"],
-  PLUMBING_SANITARY: ["Plumber Kumar at #09-22 · 20m", "Plumber Lim · 45m"],
-  ELECTRICAL: ["LEW Tan at #15-11 · 25m", "Electrician Hafiz · 40m"],
-  PAINTING_GLAZING: ["Painter Siva at #14-24 · 10m", "Glazier Wong · 1h"],
-};
+/* Template lookups — labels always come from the inspection's template. */
+export const severityOf = (i: Inspection | undefined, id: string | null) => i?.template.severities.find((s) => s.id === id) ?? null;
+export const categoryOf = (i: Inspection | undefined, id: string | null) => i?.template.categories.find((c) => c.id === id) ?? null;
+export const shortHash = (h: string) => `${h.slice(0, 8)}…${h.slice(-4)}`;

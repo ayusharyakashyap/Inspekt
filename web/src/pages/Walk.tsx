@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Mic, MicOff, Eye, EyeOff, Camera, Radio, Headphones, Loader2, Send, Wrench, CheckCircle2, AlertTriangle } from "lucide-react";
-import { useUnit } from "../lib/useUnit";
+import { useInspection } from "../lib/useInspection";
 import { wsUrl, isEmbed } from "../lib/api";
 import { MicStreamer, PcmPlayer, speak, startRecognition } from "../lib/audio";
 import { LiveEyes } from "../lib/camera";
@@ -22,7 +22,7 @@ export default function Walk() {
   const [eyes, setEyes] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
   const [steer, setSteer] = useState<{ text: string; at: number } | null>(null);
-  const [captureFor, setCaptureFor] = useState<{ snagId: string; reason: string } | null>(null);
+  const [captureFor, setCaptureFor] = useState<{ findingId: string; reason: string } | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
   const [lastShot, setLastShot] = useState<string | null>(null);
   const [cmd, setCmd] = useState("");
@@ -57,23 +57,24 @@ export default function Walk() {
   /* ------------------------------ capture ------------------------------- */
 
   const upload = useCallback(
-    async (snagId: string | null, photo: Blob, clip: Blob | null) => {
-      setUploading(snagId ? "Uploading photo + clip…" : "Quick Snap uploading…");
+    async (findingId: string | null, photo: Blob, clip: Blob | null) => {
+      setUploading(findingId ? "Uploading photo + clip…" : "Quick Snap uploading…");
       setLastShot(URL.createObjectURL(photo));
       const fd = new FormData();
       fd.append("photo", photo, "photo.jpg");
       if (clip) fd.append("clip", clip, clip.type.includes("mp4") ? "clip.mp4" : "clip.webm");
       try {
-        let url = `/api/t/${token}/snags/${snagId}/evidence`;
-        if (!snagId) {
+        let url = `/api/t/${token}/findings/${findingId}/evidence`;
+        if (!findingId) {
           url = `/api/t/${token}/quick-snap`;
-          fd.append("transcript", lastUserText.current || "Quick Snap — defect flagged by inspector");
+          fd.append("transcript", lastUserText.current || "Quick Snap — flagged by worker");
         }
         const r = await fetch(url, { method: "POST", body: fd });
         const j = await r.json();
         if (!r.ok) throw new Error(j.error);
-        push("sys", j.waived ? `Waived: ${j.waiver_id}` : `Evidence → ${j.snag?.ref ?? ""} uploaded to storage${clip ? " (photo + 5s clip)" : ""}`);
-        if (j.waived && j.say) void speak(j.say);
+        const ev = j.finding?.evidence?.at(-1);
+        push("sys", j.known ? `Pre-existing: ${j.known_condition_id}` : `Evidence → ${j.finding?.ref ?? ""} stored${clip ? " (photo + 5s clip)" : ""}${ev ? ` · sha256 ${ev.sha256.slice(0, 10)}…` : ""}`);
+        if (j.known && j.say) void speak(j.say);
       } catch (e: any) {
         push("sys", `Upload failed: ${e.message} — retry Quick Snap`);
         void speak("Upload failed. Please snap again.");
@@ -86,29 +87,29 @@ export default function Walk() {
   );
 
   const captureFromCamera = useCallback(
-    async (snagId: string | null) => {
+    async (findingId: string | null) => {
       if (!cam.current?.stream || !video.current) return false;
       const [still, clip] = await Promise.all([cam.current.hdStill(video.current), cam.current.ring?.grab() ?? Promise.resolve(null)]);
       if (!still) return false;
-      await upload(snagId, still, clip);
+      await upload(findingId, still, clip);
       return true;
     },
     [upload],
   );
 
   const onCaptureRequest = useCallback(
-    async (snagId: string, reason: string) => {
+    async (findingId: string, reason: string) => {
       push("sys", `📸 Capture requested: ${reason}`);
-      if (eyesRef.current && (await captureFromCamera(snagId))) return;
-      setCaptureFor({ snagId, reason }); // needs a user tap on mobile to open the camera
+      if (eyesRef.current && (await captureFromCamera(findingId))) return;
+      setCaptureFor({ findingId, reason }); // needs a user tap on mobile to open the camera
     },
     [captureFromCamera, push],
   );
 
   /* ------------------------------ hub feed ------------------------------ */
 
-  const { state, connected } = useUnit(`/api/t/${token}/state`, `token=${encodeURIComponent(token)}`, (m, send) => {
-    if (m.type === "capture_request") void onCaptureRequest(m.snagId, m.reason);
+  const { state, connected } = useInspection(`/api/t/${token}/state`, `token=${encodeURIComponent(token)}`, (m, send) => {
+    if (m.type === "capture_request") void onCaptureRequest(m.findingId, m.reason);
     if (m.type === "steer") {
       setSteer({ text: m.text, at: Date.now() });
       push("sys", `OPS → ${m.text}`);
@@ -196,7 +197,7 @@ export default function Walk() {
           if (modeRef.current === "gemini-live") lastUserText.current = lastUserText.current.trim();
           break;
         case "tool":
-          push("tool", `${m.name} · ${m.ms}ms${m.result?.waived ? ` · waived ${m.result.waiver_id}` : m.result?.ref ? ` · ${m.result.ref}` : ""}`);
+          push("tool", `${m.name} · ${m.ms}ms${m.result?.known ? ` · pre-existing ${m.result.known_condition_id}` : m.result?.ref ? ` · ${m.result.ref}` : ""}`);
           break;
         case "speak":
           void speak(m.text);
@@ -255,7 +256,7 @@ export default function Walk() {
         cam.current.streamFrames(video.current!, (b64) => {
           if (modeRef.current === "gemini-live") liveWs.current?.send(JSON.stringify({ type: "frame", data: b64 }));
         });
-        push("sys", modeRef.current === "gemini-live" ? "Live Eyes on · 1 FPS → gemini-4-live · 5s clip buffer" : "Live Eyes on · 5s clip buffer (frames need Gemini Live)");
+        push("sys", modeRef.current === "gemini-live" ? "Live Eyes on · 1 FPS → Gemini Live · 5s clip buffer" : "Live Eyes on · 5s clip buffer (frames need Gemini Live)");
       } catch (e: any) {
         setEyes(false);
         eyesRef.current = false;
@@ -270,12 +271,12 @@ export default function Walk() {
   }
 
   const quickSnap = async () => {
-    if (eyesRef.current && (await captureFromCamera(captureFor?.snagId ?? null))) return;
+    if (eyesRef.current && (await captureFromCamera(captureFor?.findingId ?? null))) return;
     fileInput.current?.click();
   };
   const onFile = async (f: File | undefined) => {
     if (!f) return;
-    await upload(captureFor?.snagId ?? null, f, null);
+    await upload(captureFor?.findingId ?? null, f, null);
   };
 
   const sendCmd = () => {
@@ -293,11 +294,12 @@ export default function Walk() {
     return () => clearTimeout(t);
   }, [steer]);
 
-  const unit = state?.unit;
+  const insp = state?.inspection;
+  const v = insp?.template.vocabulary;
   const p = state?.progress;
-  const activeRoom = unit?.activeRoom;
+  const activeRoom = insp?.activeRoom;
   const roomProg = p?.rooms.find((r) => r.room === activeRoom);
-  const openSnags = state?.snags.filter((s) => !s.decision).length ?? 0;
+  const undecided = state?.findings.filter((f) => !f.decision).length ?? 0;
 
   /* -------------------------------- UI ---------------------------------- */
 
@@ -312,13 +314,13 @@ export default function Walk() {
       </header>
 
       <div className="px-4 pt-3">
-        <div className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-slate-500">{unit?.name ?? "…"}</div>
+        <div className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-slate-500">{insp ? `${insp.template.name} · ${insp.property.name}` : "…"}</div>
         <div className="mt-1.5 flex items-center gap-2">
-          <span className={cx("rounded-full px-3 py-1 text-sm font-bold", activeRoom ? "bg-amber-500 text-slate-950" : "bg-white/10 text-slate-400")}>{activeRoom ?? "No room yet — say “Entering Kitchen”"}</span>
-          {roomProg && <span className="font-mono text-[11px] text-slate-400">{roomProg.passed}✓ · {roomProg.snags} snag · {roomProg.pct}%</span>}
+          <span className={cx("rounded-full px-3 py-1 text-sm font-bold", activeRoom ? "bg-amber-500 text-slate-950" : "bg-white/10 text-slate-400")}>{activeRoom ?? `No room yet — say “Entering ${insp?.template.rooms[0]?.name ?? "Kitchen"}”`}</span>
+          {roomProg && <span className="font-mono text-[11px] text-slate-400">{roomProg.passed}✓ · {roomProg.findings} {v?.finding.toLowerCase()} · {roomProg.pct}%</span>}
         </div>
         <div className="no-scrollbar mt-2 flex gap-1.5 overflow-x-auto pb-1">
-          {unit?.rooms.map((r) => (
+          {insp?.template.rooms.map((r) => (
             <button
               key={r.id}
               disabled={!started}
@@ -369,7 +371,7 @@ export default function Walk() {
             <div className="absolute left-2 top-2 flex items-center gap-1.5 rounded-full bg-black/60 px-2 py-1 font-mono text-[10px]">
               <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" /> REC 5s ring
             </div>
-            <div className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-1 font-mono text-[10px] text-amber-300">{mode === "gemini-live" ? "1 FPS → Gemini 4 Live" : "frames paused (no Live)"}</div>
+            <div className="absolute right-2 top-2 rounded-full bg-black/60 px-2 py-1 font-mono text-[10px] text-amber-300">{mode === "gemini-live" ? "1 FPS → Gemini Live" : "frames paused (no Live)"}</div>
             <div className="pointer-events-none absolute inset-6 rounded-lg border border-amber-400/30" />
           </>
         ) : (
@@ -412,7 +414,7 @@ export default function Walk() {
       {/* command bar */}
       {started && (
         <form onSubmit={(e) => (e.preventDefault(), sendCmd())} className="mx-4 mb-2 flex gap-2">
-          <input value={cmd} onChange={(e) => setCmd(e.target.value)} placeholder="Type a command: “hinges flush”, “4mm gap at backsplash”" className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[13px] text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none" />
+          <input value={cmd} onChange={(e) => setCmd(e.target.value)} placeholder="Type a command: “Entering Kitchen”, “chip on the tile”" className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[13px] text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none" />
           <button className="rounded-xl bg-white/10 px-3 text-white">
             <Send className="h-4 w-4" />
           </button>
@@ -435,8 +437,8 @@ export default function Walk() {
       </div>
       {started && (
         <div className="flex justify-between bg-[#0d1220] px-4 pb-2 font-mono text-[10px] text-slate-500">
-          <span className="flex items-center gap-1"><CheckCircle2 className="h-3 w-3" />{p?.totals.checks ?? 0} pass · {p?.totals.waived ?? 0} waived</span>
-          <span className="flex items-center gap-1"><AlertTriangle className="h-3 w-3" />{state?.snags.length ?? 0} snags · {openSnags} awaiting Ops</span>
+          <span className="flex items-center gap-1"><CheckCircle2 className="h-3 w-3" />{p?.totals.checks ?? 0} pass · {p?.totals.known ?? 0} pre-existing</span>
+          <span className="flex items-center gap-1"><AlertTriangle className="h-3 w-3" />{state?.findings.length ?? 0} {v?.findings.toLowerCase() ?? "findings"} · {undecided} awaiting Ops</span>
         </div>
       )}
     </div>
@@ -447,7 +449,7 @@ function ModePill({ mode, reason, connected }: { mode: Mode; reason: string; con
   const map: Record<Mode, [string, string]> = {
     offline: ["bg-slate-700 text-slate-300", "Offline"],
     connecting: ["bg-sky-500/20 text-sky-300", "Connecting"],
-    "gemini-live": ["bg-emerald-500/20 text-emerald-300", "Gemini 4 Live"],
+    "gemini-live": ["bg-emerald-500/20 text-emerald-300", "Gemini Live"],
     "local-intent": ["bg-amber-500/20 text-amber-300", "Local fallback"],
   };
   const [cls, label] = map[mode];

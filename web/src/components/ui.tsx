@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Cloud, HardDrive, Sparkles, CircleOff } from "lucide-react";
-import type { Platform, Severity } from "../lib/types";
+import type { Platform, SeverityDef, Tone } from "../lib/types";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -19,14 +19,15 @@ export function Logo({ dark = false, small = false }: { dark?: boolean; small?: 
   );
 }
 
-const SEV: Record<string, string> = {
-  CRITICAL: "bg-red-500 text-white",
-  MAJOR: "bg-amber-500 text-slate-950",
-  MINOR: "bg-sky-500 text-white",
-  COSMETIC: "bg-slate-500 text-white",
+const SEV: Record<Tone, string> = {
+  critical: "bg-red-500 text-white",
+  major: "bg-amber-500 text-slate-950",
+  minor: "bg-sky-500 text-white",
+  cosmetic: "bg-slate-500 text-white",
 };
-export function SeverityBadge({ s }: { s: Severity | null }) {
-  return <span className={cx("rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider", s ? SEV[s] : "bg-slate-200 text-slate-600")}>{s ?? "ASSESSING"}</span>;
+/** Severity chip. Label and color come from the template's severity definition. */
+export function SeverityBadge({ sev, pending = "ASSESSING" }: { sev: SeverityDef | null; pending?: string }) {
+  return <span title={sev?.description} className={cx("rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider", sev ? SEV[sev.tone] : "bg-slate-200 text-slate-600")}>{sev?.label ?? pending}</span>;
 }
 
 export function Pill({ children, tone = "slate", mono = true, className }: { children: ReactNode; tone?: "slate" | "amber" | "emerald" | "red" | "dark" | "sky"; mono?: boolean; className?: string }) {
@@ -60,7 +61,7 @@ export function GeminiBadge({ p, dark }: { p?: Platform; dark?: boolean }) {
     <span title={p.gemini ? `${p.liveModel} · ${p.opsModel} · ${p.managedAgent}` : "Set GEMINI_API_KEY to enable live Gemini calls"}>
       <Pill tone={dark ? "dark" : p.gemini ? "sky" : "red"}>
         {p.gemini ? <Sparkles className="h-3.5 w-3.5" /> : <CircleOff className="h-3.5 w-3.5" />}
-        {p.gemini ? "Gemini 4 · live" : "Gemini off · fallbacks"}
+        {p.gemini ? "Gemini · live" : "Gemini off · fallbacks"}
       </Pill>
     </span>
   );

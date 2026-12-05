@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, wsUrl } from "./api";
-import type { UnitState } from "./types";
+import type { InspectionState } from "./types";
 
 type Extra = (msg: any, send: (m: unknown) => void) => void;
 
 /**
- * Loads a unit's state over REST, then keeps it live via /ws/hub (auto-reconnect).
+ * Loads an inspection's state over REST, then keeps it live via /ws/hub (auto-reconnect).
+ *   statePath: /api/inspections/:id/state (ops)  or  /api/t/:token/state (worker / client)
+ *   hubQuery:  role=ops&inspection=:id           or  token=:token
  * Messages not about state (steer, capture_request, sim_utterance) go to `onExtra`.
  */
-export function useUnit(statePath: string, hubQuery: string, onExtra?: Extra) {
-  const [state, setState] = useState<UnitState | null>(null);
+export function useInspection(statePath: string | null, hubQuery: string, onExtra?: Extra) {
+  const [state, setState] = useState<InspectionState | null>(null);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -17,8 +19,9 @@ export function useUnit(statePath: string, hubQuery: string, onExtra?: Extra) {
   extraRef.current = onExtra;
 
   const refresh = useCallback(async () => {
+    if (!statePath) return;
     try {
-      setState(await api<UnitState>(statePath));
+      setState(await api<InspectionState>(statePath));
       setError(null);
     } catch (e: any) {
       setError(e.message);
@@ -30,8 +33,21 @@ export function useUnit(statePath: string, hubQuery: string, onExtra?: Extra) {
   }, []);
 
   useEffect(() => {
+    if (!statePath) return;
+    setState(null);
     let stop = false;
     let retry: ReturnType<typeof setTimeout>;
+    let progressTimer: ReturnType<typeof setTimeout> | null = null;
+    const refreshProgress = () => {
+      if (progressTimer) return;
+      progressTimer = setTimeout(async () => {
+        progressTimer = null;
+        try {
+          const fresh = await api<InspectionState>(statePath);
+          setState((s) => (s ? { ...s, progress: fresh.progress, inspection: { ...s.inspection, status: fresh.inspection.status } } : fresh));
+        } catch {}
+      }, 250);
+    };
     const connect = () => {
       const ws = new WebSocket(wsUrl(`/ws/hub?${hubQuery}`));
       wsRef.current = ws;
@@ -46,24 +62,28 @@ export function useUnit(statePath: string, hubQuery: string, onExtra?: Extra) {
       ws.onmessage = (ev) => {
         const m = JSON.parse(ev.data);
         switch (m.type) {
-          case "snag":
+          case "finding":
             setState((s) => {
               if (!s) return s;
-              const i = s.snags.findIndex((x) => x.id === m.snag.id);
-              const snags = i >= 0 ? s.snags.map((x) => (x.id === m.snag.id ? m.snag : x)) : [...s.snags, m.snag];
-              return { ...s, snags };
+              const i = s.findings.findIndex((x) => x.id === m.finding.id);
+              const findings = i >= 0 ? s.findings.map((x) => (x.id === m.finding.id ? m.finding : x)) : [...s.findings, m.finding];
+              return { ...s, findings };
             });
-            void refreshProgress();
+            refreshProgress();
             break;
           case "check":
             setState((s) => (s ? { ...s, checks: [...s.checks, m.check] } : s));
-            void refreshProgress();
+            refreshProgress();
             break;
           case "event":
-            setState((s) => (s && s.role !== "owner" ? { ...s, events: [...s.events.slice(-150), m.event] } : s));
+            setState((s) => (s && s.role !== "client" ? { ...s, events: [...s.events.slice(-150), m.event] } : s));
             break;
-          case "unit":
-            setState((s) => (s ? { ...s, unit: { ...s.unit, activeRoom: m.unit.activeRoom }, progress: { ...s.progress, activeRoom: m.unit.activeRoom } } : s));
+          case "active_room":
+            setState((s) => (s ? { ...s, inspection: { ...s.inspection, activeRoom: m.activeRoom }, progress: { ...s.progress, activeRoom: m.activeRoom } } : s));
+            refreshProgress();
+            break;
+          case "inspection_status":
+            refreshProgress();
             break;
           case "report":
             setState((s) => {
@@ -81,17 +101,6 @@ export function useUnit(statePath: string, hubQuery: string, onExtra?: Extra) {
         }
         extraRef.current?.(m, send);
       };
-    };
-    let progressTimer: ReturnType<typeof setTimeout> | null = null;
-    const refreshProgress = () => {
-      if (progressTimer) return;
-      progressTimer = setTimeout(async () => {
-        progressTimer = null;
-        try {
-          const fresh = await api<UnitState>(statePath);
-          setState((s) => (s ? { ...s, progress: fresh.progress } : fresh));
-        } catch {}
-      }, 250);
     };
     connect();
     return () => {

@@ -5,7 +5,7 @@ import "./index.css";
 import Studio from "./pages/Studio";
 import Walk from "./pages/Walk";
 import Ops from "./pages/Ops";
-import UnitPage from "./pages/Unit";
+import ClientPage from "./pages/Client";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -14,8 +14,10 @@ createRoot(document.getElementById("root")!).render(
         <Route path="/" element={<Studio />} />
         <Route path="/walk/:token" element={<Walk />} />
         <Route path="/ops" element={<Ops />} />
-        <Route path="/unit/:token" element={<UnitPage />} />
-        <Route path="*" element={<div className="grid h-dvh place-items-center font-mono text-sm text-slate-500">Not found — try / , /ops</div>} />
+        <Route path="/ops/:inspectionId" element={<Ops />} />
+        <Route path="/client/:token" element={<ClientPage />} />
+        <Route path="/unit/:token" element={<ClientPage />} />
+        <Route path="*" element={<div className="grid h-dvh place-items-center font-mono text-sm text-slate-500">Not found — try / or /ops</div>} />
       </Routes>
     </BrowserRouter>
   </StrictMode>,

@@ -1,39 +1,78 @@
 // Mirrors server/types.ts (kept separate so the SPA bundle has no server imports).
-export type Severity = "CRITICAL" | "MAJOR" | "MINOR" | "COSMETIC";
-export type Trade = "WET_WORKS_TILING" | "CARPENTRY" | "PLUMBING_SANITARY" | "ELECTRICAL" | "PAINTING_GLAZING";
-export type DecisionType = "FIX_ON_SITE" | "ACCEPT_DLP" | "REQUEST_CLOSEUP";
+// Domain vocabulary (rooms, severities, categories, resolutions, labels) comes from `inspection.template` — never hardcode it.
+
+export type InspectionType = "renovation_handover" | "pre_handover" | "move_in" | "move_out" | "pre_pack" | "unpack";
+export type Tone = "critical" | "major" | "minor" | "cosmetic";
+
+export interface SeverityDef { id: string; label: string; description: string; slaDays?: number; tone: Tone }
+export interface CategoryDef { id: string; label: string; crews?: string[] }
+export interface ChecklistItem { code: string; room: string; title: string; standard: string; reference?: string; category: string }
+export interface RoomDef { id: string; name: string; aliases?: string[]; checklistCodes: string[]; plannedChecks: number }
+export interface ResolutionDef { id: string; label: string; speak: string; tone: "go" | "neutral" | "warn"; withCrew?: boolean; requestsCapture?: boolean; closes?: boolean }
+export interface Vocabulary { worker: string; finding: string; findings: string; findingPrefix: string; client: string; ops: string; knownCondition: string; reportTitle: string }
+
+export interface InspectionTemplate {
+  id: string; orgId: string; type: InspectionType; name: string; description: string; version: number;
+  vocabulary: Vocabulary; severities: SeverityDef[]; categories: CategoryDef[]; resolutions: ResolutionDef[];
+  rooms: RoomDef[]; checklist: ChecklistItem[]; baselineType?: InspectionType; commercial?: { retentionPct: number };
+}
+
+export interface KnownCondition { id: string; room: string; text: string; signedOff: string; source: "waiver" | "baseline"; baselineFindingRef?: string }
+
+export interface Inspection {
+  id: string; orgId: string; propertyId: string; type: InspectionType; title: string;
+  property: { name: string; address: string };
+  parties: { worker: string; ops: string; client: string };
+  status: "scheduled" | "in_progress" | "completed"; scheduledFor: string;
+  template: InspectionTemplate; knownConditions: KnownCondition[];
+  contractValue: number | null; currency: string; baselineInspectionId: string | null;
+  /** Only present for ops. */
+  tokens?: { worker: string; client: string };
+  activeRoom: string | null;
+}
 
 export interface BBox { ymin: number; xmin: number; ymax: number; xmax: number }
-export interface Decision { type: DecisionType; label: string; crew?: string; by: string; at: string; steeredVia?: string }
-export interface Snag {
-  id: string; seq: number; ref: string; room: string; transcript: string; source: string;
+export interface EvidenceItem { kind: "photo" | "clip"; key: string; sha256: string; bytes: number; contentType: string; uploadedBy: string; uploadedAt: string }
+export interface Decision { type: string; label: string; crew?: string; note?: string; by: string; at: string; steeredVia?: string }
+export interface CostEntry { amount: number; currency: string; note?: string; by: string; at: string }
+
+export interface Finding {
+  id: string; inspectionId: string; seq: number; ref: string; room: string; transcript: string; source: string;
   status: "awaiting_evidence" | "assessing" | "assessed" | "needs_review";
-  title: string; severity: Severity | null; trade: Trade | null; spec_code: string | null;
-  spec_clause_cited: string | null; estimated_rectification_sgd: number | null; dlp_claim_sentence: string | null;
-  bounding_box: BBox | null; rationale?: string | null; photoKey: string | null; clipKey: string | null;
-  assessMode: string | null; assessModel?: string | null; assessLatencyMs: number | null;
-  decision: Decision | null; createdAt: string; updatedAt: string;
+  title: string; severity: string | null; category: string | null; checklistCode: string | null;
+  standardCited: string | null; recordNote: string | null; boundingBox: BBox | null; rationale: string | null;
+  photoKey: string | null; clipKey: string | null; evidence: EvidenceItem[];
+  assessMode: "gemini" | "fast-fallback" | "heuristic" | null; assessModel: string | null; assessLatencyMs: number | null;
+  cost: CostEntry | null; decision: Decision | null; decisionHistory: Decision[];
+  createdAt: string; updatedAt: string;
 }
-export interface Check { id: string; room: string; item: string; specCode: string | null; status: "pass" | "acknowledged_waiver"; waiverId?: string | null; createdAt: string }
+export interface Check { id: string; room: string; item: string; checklistCode: string | null; status: "pass" | "known_condition"; knownConditionId?: string | null; createdAt: string }
 export interface EventDoc { id: string; seq: number; event_type: string; actor: string; room: string | null; payload: Record<string, any>; status: string; latency_ms: number | null; created_at: string }
-export interface Room { id: string; name: string; specCodes: string[]; plannedChecks: number }
-export interface Unit {
-  id: string; name: string; address: string; contractSgd: number;
-  parties: { inspector: string; mainCon: string; homeowners: string };
-  rooms: Room[]; specs: { code: string; room: string; title: string; tolerance: string; conquasRef: string; quoteSgd: number; trade: Trade }[];
-  waivers: { id: string; room: string; text: string }[]; activeRoom: string | null;
-  tokens?: { inspector: string; owner: string };
-}
 export interface ReportStep { id: string; kind: string; title: string; detail?: string; at: string }
 export interface Report { id: string; status: "running" | "completed" | "failed"; mode: string | null; interactionId: string | null; steps: ReportStep[]; htmlKey: string | null; summary: Record<string, any> | null; createdAt: string; error?: string | null }
 export interface Progress {
   activeRoom: string | null;
-  rooms: { room: string; passed: number; waived: number; snags: number; openSnags: number; pct: number }[];
-  totals: { checks: number; waived: number; snags: number; undecided: number; exposureSgd: number };
+  rooms: { room: string; passed: number; known: number; findings: number; openFindings: number; pct: number }[];
+  totals: { checks: number; known: number; findings: number; open: number; undecided: number; costTotal: number; uncosted: number; currency: string };
 }
 export interface Platform { storage: string; storageMode: "gcp" | "local"; storageReason: string; gemini: boolean; liveModel: string; opsModel: string; managedAgent: string; region: string }
-export type Telemetry = Partial<Record<"liveTool" | "neonVision" | "earbudSteering" | "opsAssistant" | "decisionTx", { ms: number; at: string; note?: string }>>;
-export interface UnitState {
-  role?: string; unit: Unit; snags: Snag[]; checks: Check[]; events: EventDoc[]; reports: Report[];
+export type Telemetry = Partial<Record<"liveTool" | "vision" | "earbudSteering" | "opsAssistant" | "decisionTx", { ms: number; at: string; note?: string }>>;
+
+export interface InspectionState {
+  role: "ops" | "worker" | "client";
+  inspection: Inspection;
+  baseline: { id: string; title: string; scheduledFor: string; status: string } | null;
+  findings: Finding[]; checks: Check[]; events: EventDoc[]; reports: Report[];
   progress: Progress; telemetry: Telemetry; platform: Platform;
+}
+
+export interface InspectionSummary {
+  id: string; orgId: string; type: InspectionType; title: string; status: Inspection["status"]; scheduledFor: string;
+  property: Inspection["property"]; parties: Inspection["parties"]; templateName: string; vocabulary: Vocabulary;
+  baselineInspectionId: string | null; activeRoom: string | null; totals: Progress["totals"]; liveWorker: boolean;
+}
+export interface OrgSummary {
+  id: string; name: string; kind: string; currency: string;
+  templates: { id: string; type: InspectionType; name: string; description: string; version: number }[];
+  inspections: InspectionSummary[];
 }

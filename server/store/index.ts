@@ -26,7 +26,7 @@ async function initGcp(): Promise<Stores> {
   if (!bucketName) throw new Error("GCS_BUCKET not set");
   const bucket = storage.bucket(bucketName);
   // Probe both services with ADC so we fail fast and fall back cleanly.
-  await withTimeout(fsdb.collection("units").limit(1).get(), 6000);
+  await withTimeout(fsdb.collection("inspections").limit(1).get(), 6000);
   await withTimeout(bucket.exists().then(([ok]) => { if (!ok) throw new Error(`bucket ${bucketName} missing`); }), 6000);
   return {
     data: new FirestoreStore(fsdb),
