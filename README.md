@@ -1,126 +1,135 @@
 # Inspekt
 
-**Hands-free BTO / condo / renovation defect walkthroughs and handover sign-off. Built on Gemini 4 Live, Gemini 4 Neon and Gemini Managed Agents, running on Cloud Run, Firestore and Cloud Storage in `asia-southeast1`.**
+**Hands-free property inspections that end in a proof record: renovation and pre-handover snag lists, tenant move-in and move-out, and movers' pre-pack and unpack checks. Built on Gemini 4 Live, Gemini 4 Neon and Gemini Managed Agents, running on Cloud Run, Firestore and Cloud Storage in `asia-southeast1`.**
 
-> One agent, three surfaces, one closed loop: **Speak & Show → Proactive Capture → Gemini 4 Neon → Ops Tap → Hear.**
+> One platform, three roles, one record: **the worker speaks and shows → Gemini captures and assesses → Ops decides → the client sees, raises concerns, and signs.**
 
-Inspectors walk newly completed HDB BTO and condo units with both hands full: tapping rod, spirit level, masking tape. Today their defects end up in WhatsApp threads and a camera roll of 200 photos with no room context. Contractors push back with *"that's within tolerance"* or *"that was already waived"*, and someone types up the CONQUAS / DLP report at night.
+Every time a home changes hands (a renovation handover, a new tenant, a move), someone walks the rooms and writes down what's wrong. Today that's WhatsApp threads, a camera roll with no room context, and arguments later: *"that was already there"*, *"that's within tolerance"*, *"the movers did that"*.
 
-Inspekt puts the inspector's voice and camera into a live Gemini session. Gemini decides what counts as a defect, checks it against the quote and the waivers, and captures evidence. The contractor's console assesses each defect with Gemini 4 Neon. When the contractor taps a decision, the inspector hears it in their earbuds about a second later.
+Inspekt turns the walkthrough into a structured, shared record:
+- The **field worker** walks hands-free. Gemini Live listens and watches, logs passing checks, skips known conditions and opens findings with photo and clip evidence. Every file gets a SHA-256 fingerprint when it's uploaded.
+- **Ops** (the contractor, property agency or moving company) see findings live with Gemini's assessment, decide what happens, and enter costs. **The AI never estimates costs.** The worker hears each decision in their earbuds about a second later.
+- The **client** (homeowner, tenant or customer) watches the record build, raises their own concerns with photos, comments on findings and signs off.
+- On a **move-out or unpack**, each finding is compared with the earlier inspection (move-in or pre-pack). The comparison says what that record shows: new, worsened, pre-existing, or no baseline. It never assigns liability.
 
 ---
 
-## The loop
+## One platform, many inspection types
 
-```
-  INSPECTOR (/walk/:token)                    ONE CLOUD RUN PROCESS (Node 22 · Hono · ws)               OPS (/ops)            HOMEOWNER (/unit/:token)
-  ───────────────────────                    ───────────────────────────────────────────               ──────────            ────────────────────────
-  🎙 16kHz PCM ─────────────┐
-  👁 1 FPS JPEG (Live Eyes) ─┼──► /ws/live ──► gemini-4-live  (proactiveAudio + proactiveVideo)
-  📼 5s WebM ring buffer     │                    │ tool call: set_active_room / log_check /
-                             │                    │            report_snag / capture_evidence_frame
-                             │                    ▼
-                             │            snagEngine ── waiver + BCA CONQUAS spec check ──► waived? "Already noted on W-01" (no alarm)
-                             │                    │ new snag
-  📸 HD still + 5s clip ◄────┼── capture_request ─┘
-       │ POST /evidence      │
-       └─────────────────────┴──► GCS (photo.jpg, clip.webm) + Firestore snag + events ──► /ws/hub ──► card: "Assessing with Gemini 4 Neon…"
-                                          │
-                                          ▼
-                                   gemini-4-neon  (photo + transcript + quote line + tolerance + waivers → strict JSON + bbox)
-                                          │
-                                          └──────────────────────────────────────────────► card hydrates: severity · clause · S$ · DLP · CAD bbox
-                                                                                                     │
-                                                                                          1-tap decision (Firestore runTransaction, idempotent)
-                                                                                                     │
-  🎧 "Ops: fix on-site now,  ◄── sideband turn injected into the live session ◄─── steerInspectorVoice ┘
-      Tiler Ah Kow, 10 min"      (+ Web Speech fallback on /walk, ack → measured latency)
+Each company has **templates** that define the vocabulary, rooms, checklist, severities, categories, resolutions and the Gemini briefs. Every inspection freezes a copy of its template, so the record shows exactly which standard was applied.
 
-                                   Managed Agent (antigravity-preview-09-2026, environment: remote)  ◄─────────────────────────── "Generate Official
-                                   interactions.create → poll interactions.get → steps timeline ──────────────────────────────►  BCA / DLP Pack"
-                                   SLA schedule + 5% retention math → HTML report → GCS
-```
+| Demo org | Templates | Worker | Client | Ops resolutions |
+|---|---|---|---|---|
+| **Apex Studio & Builders** (renovation contractor) | Renovation handover (BCA CONQUAS, quote lines, signed waivers, 5% retention) | Handover inspector | Homeowners | Fix On-Site Now · Accept into 7-Day DLP · Request Close-Up |
+| **Keystone Realty** (property agency) | Pre-handover · Tenant move-in · Tenant move-out (baseline = move-in) | Property agent | Buyer / tenant | Pre-handover: Send to Developer · Buyer Accepts As-Is. Move-out: Tenant Liable · Fair Wear & Tear · Landlord Repair. All: Request Close-Up |
+| **SwiftMove** (movers) | Pre-pack survey · Unpack check (baseline = pre-pack) | Crew lead | Customer | Pre-pack: Note as Pre-Existing · Pack with Extra Protection. Unpack: Open Damage Claim · Repair On-Site · Customer Accepts. All: Request Close-Up |
 
-## Four surfaces
+Renovation and pre-handover follow the same flow: a snag list against a standard. Move-out and unpack add the **baseline comparison**.
+
+## Roles and surfaces
 
 | Route | Who | What |
 |---|---|---|
-| `/` | Judges | **3-pane studio**: phone, Ops and homeowner views side by side and in sync. Measured latency pills (`Live Tool`, `Gemini 4 Neon Vision`, `Earbud Steering`), a storage badge, a QR pairing modal, **Reset Demo Unit**, and a 1-click simulation bar |
-| `/walk/:token` | Inspector | Dark field app with large thumb controls. Continuous mic into Gemini 4 Live. **Live Eyes** toggle: 1 FPS frames plus a rolling 5s clip. **Quick Snap**. Room state machine. Ops decisions arrive in the earbuds |
-| `/ops` | Main contractor | Live snag cards with a CAD bounding-box photo (toggle), a playable 5s clip, the spec clause, S$ exposure and a DLP sentence. **Three idempotent 1-tap decisions** with crew chips. *Ask the Site Anything* bar backed by typed query tools. Immutable audit trail |
-| `/unit/:token` | Homeowners | Read-only room-by-room manifest built from the Firestore room/spec list. Live snag register. **SGD rework / retention holdback meter**. **Managed Agent handover pack** with a live steps timeline and a print-to-PDF report |
+| `/login` | Everyone | Demo persona picker. HMAC-signed HttpOnly session cookie; role and org scope enforced on every route and socket |
+| `/` | Demo Judge (admin) | **3-pane Studio**: worker phone, Ops console and client portal for one inspection, side by side. Inspection picker, measured latency pills, QR pairing, reset, and one-click simulation buttons (checks, known conditions, findings with photos, client concerns) |
+| `/walk/:token` | Field worker | Dark field app with large thumb controls. Continuous mic into Gemini 4 Live, **Live Eyes** (1 FPS frames plus a rolling 5s clip), **Quick Snap**, room chips. Ops decisions arrive in the earbuds. **Finish & sign off** |
+| `/ops`, `/ops/:id` | Ops | Portfolio across the org's inspections, then the live console: finding cards with bounding-box photo, clip, standard cited, evidence hashes, baseline panel, **Ops-entered cost**, template resolutions (idempotent), comment threads, **client concerns with an AI triage draft**, *Ask anything* over typed query tools, audit trail, sign-off and countersign |
+| `/client/:token` | Client | Room-by-room progress, live findings with comment threads (to question or dispute), **Raise a concern** (text, room and photo), replies from Ops, **sign-off**, and the generated record |
+| `/jobs`, `/me` | Worker, client | "My inspections", each linking to the right page |
+
+Magic links (`/walk/:token`, `/client/:token`) work without logging in, so a worker or client can be sent a link.
+
+## What makes it a proof record
+
+- **Append-only events.** Every state change writes an event with a strictly increasing `seq`, including room entries, checks, findings, evidence hashes, assessments, baseline comparisons, costs, decisions, concerns, comments and signatures. Failures are written as `needs_review`, never dropped.
+- **Evidence fingerprints.** The SHA-256 of each photo and clip is recorded on upload. Every upload gets its own key, so a re-capture never overwrites earlier evidence. When a client concern becomes a finding, it carries the client's photo with the same hash.
+- **Labelled AI.** Each AI-produced field names the model, or says "heuristic" when no model was used. People make decisions and enter costs. AI-drafted replies to clients are marked when sent.
+- **Baseline comparison with guardrails.** Each verdict names its basis: a photo, a passing check or a text note. A text-only basis is never rated high confidence. A match to a different checklist item becomes **no baseline**, never "new". When there is no baseline, the worker is asked on the spot for a wide shot and a close-up.
+- **Sign-off with a snapshot.** Each party signs a fixed statement. The client's says signing **does not waive** open items. The open items, open concerns and evidence count at that moment are saved with the signature, and the record flags anything added afterwards. The inspection completes when the worker and the client have both signed; Ops may countersign.
+- **The record** (HTML, print to PDF) covers: summary, schedule by category with SLA due dates, the findings register with evidence hashes and baseline verdicts, passing checks and known conditions, client concerns with their replies and outcomes, comments on findings, and signatures with their snapshots. It is written by a Gemini Managed Agent, falling back to Gemini synthesis and then a deterministic template. The figures always come from code.
 
 ## Gemini, used for what each model is good at
 
-- **`gemini-4-live`** (`@google/genai`, `v1beta`): `responseModalities: [AUDIO]`, `proactivity: { proactiveAudio: true, proactiveVideo: true }`, input and output transcription, and 5 tools. `proactiveAudio` lets the model ignore crew chatter. `proactiveVideo` lets it watch the 1 FPS feed and speak up unprompted (*"Hold on, I see a gap along that silicone line"*) before calling `report_snag`. Ops decisions come back in as `[OPS SIDEBAND]` turns through `sendClientContent`.
-- **`gemini-4-neon`**: does all the Ops-side reasoning. It assesses each photo against the quote, CONQUAS tolerances and waivers, and returns structured JSON (`responseSchema`) with a `[ymin, xmin, ymax, xmax]` 0..1000 box. It also runs the site assistant through a manual function-calling loop over four typed tools: `query_snags`, `filter_by_trade_or_status`, `calculate_retention_exposure`, `get_audit_timeline`. The model gets no raw database access.
-- **Gemini Managed Agents**: `ai.interactions.create({ agent: "antigravity-preview-09-2026", environment: "remote", background: true, input })`, polled with `interactions.get(id)`. Each `thought`, `code_execution_call` and `code_execution_result` step streams to the homeowner timeline.
+- **`gemini-4-live`**: `responseModalities: [AUDIO]` with proactive audio and video. Tools are built from the template: `set_active_room`, `log_check`, `report_finding`, `capture_evidence_frame`, `get_progress`. It ignores crew chatter, speaks up when it sees something on the 1 FPS feed, skips known conditions (*"Already on the move-in record as MI-001"*), and opens a finding when the worker says a known condition *"looks bigger now"*. Ops decisions are injected back as sideband turns. It never mentions costs.
+- **`gemini-4-neon`** (fallback `gemini-4-hydrogen`, then a labelled heuristic):
+  - **Assessment**: photo, transcript and the template's checklist, severities and known conditions go in; strict JSON comes out (`responseSchema`) with title, severity, category, standard cited, record note and a 0..1000 bounding box. No cost field.
+  - **Baseline comparison**: the current photo plus up to two baseline photos and the baseline's checks and notes. The verdict is checked in code against the guardrails above.
+  - **Concern triage**: the client's text and photo, existing findings and known conditions → *duplicate / known condition / new issue / question* plus a neutral draft reply for Ops (no costs, no liability). Refs are validated; the draft is never sent to clients.
+  - **Ask anything** for Ops: a function-calling loop over four typed tools (`query_findings`, `filter_by_category_or_status`, `summarize_costs` (Ops-entered only), `get_audit_timeline`). The model gets no raw database access.
+- **Gemini Managed Agents**: `interactions.create({ agent, environment: "remote", background: true })`, polled with `interactions.get`. Each reasoning and sandbox step streams to the record timeline.
 
 ## Engineering notes
 
-1. **One process on purpose.** Cloud Run runs with `--min-instances 1 --max-instances 1 --session-affinity --timeout 3600`. The WebSocket registry and the Live sideband proxy live in one container, which is why Ops → earbuds needs no Pub/Sub hop. Durable state sits in co-located Firestore and GCS.
-2. **Zero-config ADC with a local fallback.** `DataStore` (Firestore) and `MediaStore` (GCS) start by probing both services with Application Default Credentials. If the probe fails, they fall back to `./data/store.json` and `./data/media/`, so `git clone && npm i && npm run dev` works without any GCP setup. Media is always served through `/media/*` (with HTTP Range support), so bucket ACLs and CORS never affect playback.
-3. **Event-sourced: no utterance is dropped.** Every state change appends an immutable `units/{id}/events` doc with a strictly increasing `seq`, assigned inside a transaction. When a tool or model fails, the event is written as `needs_review` and the inspector is told what happened. The app never claims a write that didn't land.
-4. **Idempotency carries real weight.** Decisions run inside `firestore.runTransaction()` (or a mutex in local mode). If someone taps twice, the second tap returns `already_decided: true` with the standing decision and is **not** re-announced in the earbuds. Shift-click overrides on purpose.
-5. **Degrades in the right direction.**
-   - No Live session: the decision still commits and broadcasts, and `/walk` speaks it with Web Speech.
-   - Neon slow: the photo card posts immediately and fills in when the assessment arrives. The chain is `gemini-4-neon` → `gemini-4-hydrogen` → a labelled heuristic.
-   - Managed Agent unavailable or over 25s: Neon writes the narrative instead, then a deterministic template if needed.
-   - No API key: a local intent engine plus browser speech recognition. **Every fallback is labelled in the UI.**
-6. **The money math is deterministic.** Trade SLAs (CRITICAL 1d · MAJOR 3d · MINOR 7d · COSMETIC 14d) and the holdback, `max(5% retention, 1.5 × open exposure)`, are computed in code. That keeps the S$ figures identical whichever engine writes the narrative.
-7. **Security.** `GEMINI_API_KEY` never leaves the server. Every Gemini call is proxied. Scoped tokens: the owner token is read-only and can't upload evidence. The media key guard blocks path traversal.
+1. **One process on purpose.** Cloud Run runs a single instance (`--max-instances 1 --session-affinity --timeout 3600`). The WebSocket hub and the Live proxy share one container, which is why an Ops tap reaches the earbuds with no Pub/Sub hop. Durable state lives in Firestore and GCS. `MIN_INSTANCES` defaults to 0 to protect a small credit budget; set it to 1 for demo day (about US$1.7/day at 1 vCPU / 512Mi).
+2. **Zero-config ADC with a local fallback.** Firestore and GCS are probed with Application Default Credentials. If the probe fails, the app uses `./data/store.v2.json` and `./data/media/`, so `npm i && npm run dev` works without GCP. Media is always served through `/media/*` with HTTP Range support.
+3. **Firestore layout:** `orgs`, `templates`, `properties`, `users`, and `inspections/{id}` with subcollections `findings`, `checks`, `events`, `reports`, `concerns`, `comments`.
+4. **Idempotent decisions.** Decisions run in a Firestore transaction (a mutex in local mode). A second tap returns `already_decided` and is not re-announced. Signing twice returns `already_signed`.
+5. **Degrades in the right direction.** No Live session: decisions are spoken with Web Speech. No API key: a local intent engine plus browser speech, heuristic assessment and triage, and a deterministic record. **Every fallback is labelled in the UI.**
+6. **Access scoping.** Admin sees everything. Ops see their own org. Workers and clients see only inspections they're assigned to. Clients never see raw events or the AI triage draft. Workers can't raise client concerns, and clients can't decide or set costs. `GEMINI_API_KEY` never leaves the server.
 
 ## Measured latencies
 
-The Studio telemetry bar measures these live on every interaction:
+The Studio telemetry bar measures each leg live:
 
-| Leg | How it's measured | Local fallback (smoke run) |
-|---|---|---|
-| Live Tool | tool call received → Firestore write + response | ~1–3 ms |
-| Gemini 4 Neon Vision | photo stored → structured assessment written | heuristic: <5 ms · **Neon: shown live when keyed** |
-| Earbud Steering | Ops tap → `/walk` ack (first Live audio chunk, or Web Speech `onstart`) | ~1 s incl. TTS start |
-| Decision tx | `runTransaction` commit | ~1 ms local |
+| Leg | How it's measured |
+|---|---|
+| Live Tool | tool call received → write + response |
+| Vision | photo stored → structured assessment written |
+| Earbud Steering | Ops tap → `/walk` ack (first Live audio chunk, or Web Speech `onstart`) |
+| Decision tx | transaction commit |
 
-> Before submitting, run the demo with your key on Cloud Run and copy the real numbers from the telemetry bar into this table.
+> Before submitting, run the demo on Cloud Run with a key and copy the real numbers from the telemetry bar into this table.
 
 ## Run it
 
 ```bash
 cp .env.example .env          # add GEMINI_API_KEY (optional: everything degrades gracefully without it)
 npm install
-npm run dev                   # API on :8080, Vite on :5173 → open http://localhost:5173
+npm run dev                   # API on :8080, Vite on :5173 → open http://localhost:5173/login
 # or production:
-npm run build && npm start    # http://localhost:8080
-npm run smoke                 # 50+ check end-to-end test against a running server
+npm run build && npm start    # http://localhost:8080/login
+npm run smoke                 # ~140-check end-to-end test against a running server (BASE=<url> to target Cloud Run)
 ```
+
+Log in as **Demo Judge** for the Studio, or as any persona to see that role's view.
 
 ### Deploy to Cloud Run (one command)
 
 ```bash
 gcloud auth login && ./deploy.sh <your-project-id>
+# MIN_INSTANCES=1 ./deploy.sh <project>   # keep warm for demo day
 ```
 
-`deploy.sh` is idempotent. It enables Run, Firestore, Storage and Cloud Build. It creates the Firestore Native DB and `gs://inspekt-evidence-<project>` in `asia-southeast1`, grants the runtime service account `datastore.user` and bucket `objectAdmin` (ADC, no keys), and deploys with `STORAGE_MODE=gcp`. It reads `GEMINI_API_KEY` from your local `.env` and never commits it.
+`deploy.sh` is idempotent. It enables Run, Firestore, Storage and Cloud Build. It creates the Firestore Native DB and `gs://inspekt-evidence-<project>` in `asia-southeast1`, grants the runtime service account `datastore.user` and bucket `objectAdmin` (ADC, no keys), and deploys with `STORAGE_MODE=gcp`. It reads `GEMINI_API_KEY`, `SESSION_SECRET` and `DEMO_MODE` from your local `.env`, and generates a `SESSION_SECRET` if none is set. Set a billing budget alert (for example at US$25 and US$40) before demo day.
 
-## Pre-seeded unit
+## Pre-seeded demo data
 
-`Blk 88B SkyTerrace @ Dawson, #14-22`: 4-Room HDB BTO, $68,500 ID renovation. Inspector **Aryan (Owner's Rep)**, Main-Con **Apex Studio & Builders Pte Ltd**, homeowners **Wei Jie & Priya**. Seven rooms. Quote and CONQUAS lines `K-01 K-02 K-03 MB-01 MBR-01 EL-01`. Waivers `W-01` (capped pendant), `W-02` (Carrara veining), `W-03` (HDB window scratch). Three sample defect photos are generated locally (`npm run build:samples`) so the demo never depends on an external URL.
+| Inspection | State | Use it to show |
+|---|---|---|
+| Renovation handover · Blk 88B SkyTerrace #14-22 | In progress | Live walkthrough, waivers W-01–W-03, proactive snags, Ops → earbuds, client concerns |
+| Pre-handover · Lentor Hills #12-05 | Scheduled | Same flow under an agency template |
+| Move-in · The Arden #08-11 | Completed and signed | The baseline: MI-001 chipped tile (with photo), MI-002 nail holes, passing wardrobe check MR-01 |
+| Move-out · The Arden #08-11 | Scheduled | Baseline comparison: pre-existing tile, "looks bigger now", new wardrobe peel, no-baseline wall scuff, tenant concern |
+| Pre-pack · Tan family | Completed and signed | The movers' baseline: PP-001 chair scratch, sideboard LV-01 passing |
+| Unpack · Tan family | Scheduled | New sideboard damage against the pre-pack record; a wall scuff with no pre-pack record |
+
+Sample photos are generated locally (`npm run build:samples`), so the demo never depends on an external URL.
 
 ---
 
 ## 3-minute stage script
 
-**0:00 – The problem (20s).** *"Every BTO handover in Singapore looks like this: 200 photos, one WhatsApp group, and a contractor saying 'that's within tolerance.' Inspekt turns the walkthrough into a closed loop you can run hands-free."* Show the Studio with three panes, latency pills and the Firestore + GCS badge.
+**0:00 – The problem (20s).** *"Every time a home changes hands — a renovation handover, a new tenant, a move — someone walks the rooms and writes down what's wrong. It ends up as 200 photos in a WhatsApp group, and an argument later: 'that was already there.' Inspekt turns that walk into a proof record."* Show the Studio: worker phone, Ops console and client portal in sync.
 
-**0:20 – Hands-free voice (35s).** Pair the phone with the QR code and put in earbuds. *"Entering Kitchen."* The room pill turns amber. *"Soft-close hinges flush, sockets tested okay."* You hear "Logged." and the Kitchen bar moves on the homeowner pane. *"Dining pendant wire is capped."* You hear "Already noted on Waiver W-01, skipping." **Point out that Ops got no alarm.**
+**0:20 – Hands-free walk (40s, #14-22).** Pair the phone with the QR code and put in earbuds. *"Entering Kitchen. Soft-close hinges flush, sockets tested."* You hear "Logged." and the client's Kitchen bar moves. *"Dining pendant wire is capped."* You hear *"Already noted on Waiver W-01, skipping"*. **Point out that Ops got no alarm.** Turn on **Live Eyes** at the countertop (or press *Snag: 4mm quartz gap*). Gemini speaks first: *"Hold on, I see a gap along that silicone line."* The Ops card fills in with severity, the CONQUAS clause, a bounding box, the 5s clip and the **SHA-256 of each file**.
 
-**0:55 – Proactive video (45s).** Tap **Live Eyes** and point at the countertop (or press *Proactive Snag: 4mm Quartz Gap*). Gemini speaks up first: *"Hold on, I see a gap along that backsplash silicone line…"* The Ops card appears instantly with *"Assessing with Gemini 4 Neon…"*, then fills in with MAJOR, *BCA CONQUAS §4.1 / Quote #K-02: ~4.0mm exceeds 1.5mm*, **S$380**, the CAD bounding box and the playable 5-second clip.
+**1:00 – Ops decides, worker hears (25s).** On Ops, type a cost (*"Ops sets costs, never the AI"*), pick a crew chip, and tap **Fix On-Site Now**. About a second later the inspector hears it in their earbuds; the Earbud Steering pill shows the ms. Tap again: *"Already decided, not re-announced."*
 
-**1:40 – Tap → Hear (30s).** On Ops, choose crew chip *Tiler Ah Kow · 10m* and tap **Fix On-Site Now**. About a second later the inspector hears *"Ops: fix on-site now, Tiler Ah Kow at #14-20, 10 minutes."* The Earbud Steering pill shows the measured ms. Tap again: *"Already decided, not re-announced."* That's the Firestore transaction.
+**1:25 – Client concern (25s).** Press *Client: kitchen tap drips* (or type it on the client pane with a photo). On Ops it arrives with a triage chip, **New issue**, and a drafted reply, marked *"Ops only"*. Edit a word, tap **Log as snag**: it becomes a finding with the client's photo and **the same hash**. On the client pane, comment on the quartz gap: *"I don't agree this is minor."*
 
-**2:10 – Ask the site (15s).** *"Total SGD rework exposure so far?"* Gemini 4 Neon calls `calculate_retention_exposure` and the answer shows its tool chips.
+**1:50 – Move-out against move-in (40s).** Switch the Studio to **Move-out · The Arden**. Press *Pre-existing: chipped tile*: skipped, it's MI-001 on the move-in record. Press *New damage: wardrobe peel*: **NEW SINCE BASELINE**, because the move-in recorded MR-01 as passing (a text-only basis, so medium confidence at most). Press *Claimed worse: tile chip*: compared photo to photo with the move-in. Press *No baseline: bedroom 2 wall scuffs*: the worker is told *"No move-in record covers this — take a wide shot and a close-up,"* and the verdict is **no baseline, a judgment call**, never "new". *"It never assigns liability; Ops decides."*
 
-**2:25 – Handover pack (30s).** On the homeowner pane, tap **Generate Official BCA / DLP Handover Pack**. The Managed Agent steps stream in: reasoning, remote sandbox, SLA and 5% retention math, final report. Open the print view: holdback, releasable amount, defect register with bounding boxes, signature block. *"From walkthrough to a payment-release document in one loop, all on Google Cloud in asia-southeast1."*
+**2:30 – Sign and record (30s).** Back on #14-22: the worker taps **Finish & sign off**, then the client signs with a note, *"Subject to SN-001 being fixed."* The statement reads *"Signing does not waive any open item."* Tap **Generate Renovation Handover & Defect Liability Record**: the Managed Agent steps stream in. Open the print view: the findings register with hashes, the client concerns and replies, and the three signatures, each with what was open when they signed. *"From walkthrough to a signed proof record in one loop, on Google Cloud in asia-southeast1."*
 
 ---
 

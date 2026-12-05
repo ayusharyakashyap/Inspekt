@@ -68,7 +68,7 @@ export function sessionCookie(c: Context, value: string | null) {
 
 /* ------------------------------- access rules ------------------------------- */
 
-export type Action = "read" | "decide" | "capture" | "record" | "manage";
+export type Action = "read" | "decide" | "capture" | "record" | "manage" | "concern" | "comment" | "sign";
 
 export function can(user: User, insp: Pick<Inspection, "orgId" | "assigned">, action: Action): boolean {
   if (user.role === "admin") return true;
@@ -77,9 +77,9 @@ export function can(user: User, insp: Pick<Inspection, "orgId" | "assigned">, ac
     case "ops":
       return true;
     case "worker":
-      return insp.assigned.workers.includes(user.id) && (action === "read" || action === "capture");
+      return insp.assigned.workers.includes(user.id) && (action === "read" || action === "capture" || action === "comment" || action === "sign");
     case "client":
-      return insp.assigned.clients.includes(user.id) && (action === "read" || action === "record");
+      return insp.assigned.clients.includes(user.id) && (action === "read" || action === "record" || action === "concern" || action === "comment" || action === "sign");
   }
 }
 

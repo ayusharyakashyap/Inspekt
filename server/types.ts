@@ -175,7 +175,26 @@ export interface Inspection {
   activeRoom: string | null;
   eventSeq: number;
   findingSeq: number;
+  /** Optional for inspections stored before concerns existed. */
+  concernSeq?: number;
+  /** Who signed, what they agreed to, and what was open at that moment. Optional for older docs. */
+  signoffs?: SignOff[];
   createdAt: string;
+}
+
+export type SignParty = "worker" | "client" | "ops";
+
+export interface SignOff {
+  party: SignParty;
+  name: string;
+  userId: string | null;
+  via: "session" | "magic_link" | "simulation" | "seed";
+  /** The exact statement shown when signing. */
+  statement: string;
+  note: string | null;
+  /** State of the record at the moment of signing, so later changes are visible on the record. */
+  snapshot: { findings: number; open: number; openRefs: string[]; openConcerns: number; evidenceItems: number; lastEventSeq: number };
+  at: string;
 }
 
 export interface BBox {
@@ -216,7 +235,32 @@ export interface CostEntry {
   at: string;
 }
 
-export type FindingSource = "live_voice" | "live_proactive_video" | "quick_snap" | "simulation";
+/**
+ * How a finding compares with the baseline inspection (move-out ← move-in, unpack ← pre-pack).
+ * The AI states what the record shows — never who is liable. Without a baseline record it says so.
+ */
+export interface BaselineComparison {
+  verdict: "new" | "pre_existing" | "worsened" | "no_baseline";
+  /** What the verdict rests on: a baseline photo, a passing check, a text note, or nothing. */
+  basis: "photo" | "checklist_pass" | "text_note" | "none";
+  confidence: "high" | "medium" | "low";
+  explanation: string;
+  /** Only when there is no baseline: age clues read from the photo itself (indicative only). */
+  indicativeSigns: string | null;
+  baselineInspectionId: string;
+  baselineInspectionTitle: string;
+  baselineAt: string;
+  /** The baseline record relied on: a finding ref (MI-001) or a checklist code of a passing check (MR-01). */
+  baselineRef: string | null;
+  baselineText: string | null;
+  baselinePhotoKey: string | null;
+  baselinePhotoSha256: string | null;
+  mode: "gemini" | "heuristic";
+  model: string | null;
+  at: string;
+}
+
+export type FindingSource = "live_voice" | "live_proactive_video" | "quick_snap" | "simulation" | "client_concern";
 
 export interface Finding {
   id: string;
@@ -247,6 +291,10 @@ export interface Finding {
   assessModel: string | null;
   assessLatencyMs: number | null;
   cost: CostEntry | null;
+  /** Set when the inspection has a baseline (null otherwise, or until compared). */
+  baseline: BaselineComparison | null;
+  /** A baseline known condition this finding may be a change to (e.g. "tile chip is worse now"). */
+  relatedKnownConditionId: string | null;
   decision: Decision | null;
   decisionHistory: Decision[];
   createdAt: string;
@@ -297,4 +345,57 @@ export interface Report {
   createdAt: string;
   completedAt: string | null;
   error?: string | null;
+}
+
+/* --------------------------- client concerns + threads --------------------------- */
+
+/** Gemini's read of a client concern. Ops sees all of it; clients never see the triage or the draft. */
+export interface ConcernTriage {
+  /** duplicate = already recorded as a finding · known_condition = a waiver / baseline condition · new_issue · question = not a defect report */
+  kind: "duplicate" | "known_condition" | "new_issue" | "question";
+  relatedFindingId: string | null;
+  relatedFindingRef: string | null;
+  relatedKnownConditionId: string | null;
+  severity: string | null;
+  category: string | null;
+  checklistCode: string | null;
+  summary: string;
+  /** Draft for Ops to edit and send. Never promises outcomes, liability or costs. */
+  suggestedReply: string;
+  confidence: "high" | "medium" | "low";
+  mode: "gemini" | "heuristic";
+  model: string | null;
+  at: string;
+}
+
+export interface Concern {
+  id: string;
+  inspectionId: string;
+  seq: number;
+  ref: string; // CC-001
+  raisedBy: { userId: string | null; name: string; via: "session" | "magic_link" | "simulation" };
+  room: string | null;
+  text: string;
+  photoKey: string | null;
+  evidence: EvidenceItem[];
+  status: "triaging" | "open" | "responded" | "resolved";
+  triage: ConcernTriage | null;
+  /** Set when Ops converts the concern into a finding. */
+  linkedFindingId: string | null;
+  linkedFindingRef: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A message on a finding or concern thread (Ops ↔ client ↔ worker). */
+export interface Comment {
+  id: string;
+  inspectionId: string;
+  threadType: "finding" | "concern";
+  threadId: string;
+  author: { userId: string | null; name: string; role: Role | "system" };
+  text: string;
+  /** Ops sent an AI-drafted reply (edited or not). */
+  aiDrafted: boolean;
+  createdAt: string;
 }

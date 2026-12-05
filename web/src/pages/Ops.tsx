@@ -5,6 +5,8 @@ import { useInspection } from "../lib/useInspection";
 import { api, isEmbed, mediaUrl, money } from "../lib/api";
 import type { OrgSummary } from "../lib/types";
 import { FindingCard } from "../components/FindingCard";
+import { OpsConcernCard } from "../components/Concerns";
+import { SignOffPanel } from "../components/SignOff";
 import { EventTicker } from "../components/EventTicker";
 import { GeminiBadge, Logo, Panel, Pill, StorageBadge, cx } from "../components/ui";
 import { UserMenu } from "../components/UserMenu";
@@ -61,6 +63,7 @@ function OpsInspection({ id }: { id: string }) {
   const v = insp?.template.vocabulary;
   const SUGGESTIONS = [`Which ${v?.findings.toLowerCase() ?? "findings"} are undecided?`, "Total cost entered so far?", `List all ${insp?.template.severities[0]?.label.toLowerCase() ?? "critical"} items`, "What happened in the last few minutes?"];
   const [filter, setFilter] = useState<"all" | "undecided" | "decided">("all");
+  const thread = (threadId: string) => (state?.comments ?? []).filter((c) => c.threadId === threadId);
   const [q, setQ] = useState("");
   const [asking, setAsking] = useState(false);
   const [answer, setAnswer] = useState<{ q: string; answer: string; mode: string; calls: { name: string; args: any }[]; ms: number } | null>(null);
@@ -152,6 +155,20 @@ function OpsInspection({ id }: { id: string }) {
           </Panel>
 
           {/* snag feed */}
+          {insp && !!state?.concerns.length && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">{v?.client} concerns</h2>
+                <span className="rounded bg-amber-500 px-1.5 font-mono text-[10px] text-slate-950">{state.concerns.filter((c) => c.status === "open" || c.status === "triaging").length} open</span>
+              </div>
+              {[...state.concerns].reverse().filter((c) => c.status !== "resolved").map((c) => (
+                <OpsConcernCard key={c.id} c={c} comments={thread(c.id)} inspection={insp} />
+              ))}
+              {state.concerns.some((c) => c.status === "resolved") && (
+                <div className="font-mono text-[10.5px] text-slate-400">{state.concerns.filter((c) => c.status === "resolved").length} resolved: {state.concerns.filter((c) => c.status === "resolved").map((c) => c.ref).join(", ")}</div>
+              )}
+            </div>
+          )}
           <div className="flex items-center gap-2">
             <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Live {v?.findings.toLowerCase() ?? "findings"}</h2>
             <span className="rounded bg-slate-900 px-1.5 font-mono text-[10px] text-white">{state?.findings.length ?? 0}</span>
@@ -166,7 +183,7 @@ function OpsInspection({ id }: { id: string }) {
           </div>
           <div className="space-y-3">
             {insp && findings.map((f) => (
-              <FindingCard key={f.id} finding={f} inspection={insp} mode="ops" />
+              <FindingCard key={f.id} finding={f} inspection={insp} mode="ops" comments={thread(f.id)} postComment={(text) => api(`/api/inspections/${insp.id}/threads/${f.id}/comments`, { json: { text } })} />
             ))}
             {!findings.length && (
               <div className="rounded-xl border border-dashed border-slate-300 bg-white/70 p-10 text-center">
@@ -210,6 +227,13 @@ function OpsInspection({ id }: { id: string }) {
                 {report?.status === "completed" && report.htmlKey && <a href={mediaUrl(report.htmlKey)} target="_blank" className="font-mono text-[11px] text-emerald-700 underline">open</a>}
               </div>
             </Panel>
+            {state && (
+              <Panel title="Sign-off">
+                <div className="p-3">
+                  <SignOffPanel state={state} party="ops" endpoint={`/api/inspections/${state.inspection.id}/signoff`} narrow />
+                </div>
+              </Panel>
+            )}
             <Panel title="Rooms">
               <div className="divide-y divide-slate-100">
                 {state?.progress.rooms.map((r) => (

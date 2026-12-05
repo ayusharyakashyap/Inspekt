@@ -36,7 +36,7 @@ function toolsFor(insp: Inspection): FunctionDeclaration[] {
     },
     {
       name: "report_finding",
-      description: `Report a suspected ${f}. The server checks known pre-existing conditions (${v.knownCondition.toLowerCase()}) first. If 'known' is true, say the returned 'say' text and move on. If a new ${f} opens, the HD photo + 5s clip are captured automatically.`,
+      description: `Report a suspected ${f}. The server checks known pre-existing conditions (${v.knownCondition.toLowerCase()}) first. If 'known' is true, say the returned 'say' text and move on. If a new ${f} opens, the HD photo + 5s clip are captured automatically. If a known condition has clearly got worse, do NOT pass known_condition_id — describe the change (e.g. "the chip is bigger now").`,
       parameters: {
         type: Type.OBJECT,
         properties: {
@@ -78,7 +78,8 @@ Rules:
 - Naming/entering a room → set_active_room.
 - A passing item → log_check, then say only "Logged."
 - A suspected ${f} → report_finding. If the result says known, say its 'say' text. If a ${f} opened, say the 'say' text briefly.
-- "Snap this" / "Look at this" → capture_evidence_frame.
+- "Snap this" / "Look at this" → capture_evidence_frame.${insp.baselineInspectionId ? `
+- This inspection is compared against an earlier one. Never say who is liable; the comparison and decision happen on the Ops side.` : ""}
 - You may receive 1 FPS camera frames. If you clearly see a ${f} (gap, chip, crack, dent, scratch, stain, peeling, leak, missing part), speak up proactively ("Hold on — I see …") and call report_finding with seen_on_camera=true. Do not comment on ordinary frames.
 - Never mention or estimate costs or prices.
 - Ignore background chatter that is not addressed to you.

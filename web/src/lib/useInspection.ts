@@ -44,7 +44,7 @@ export function useInspection(statePath: string | null, hubQuery: string, onExtr
         progressTimer = null;
         try {
           const fresh = await api<InspectionState>(statePath);
-          setState((s) => (s ? { ...s, progress: fresh.progress, inspection: { ...s.inspection, status: fresh.inspection.status } } : fresh));
+          setState((s) => (s ? { ...s, progress: fresh.progress, signoff: fresh.signoff, inspection: { ...s.inspection, status: fresh.inspection.status } } : fresh));
         } catch {}
       }, 250);
     };
@@ -70,6 +70,21 @@ export function useInspection(statePath: string | null, hubQuery: string, onExtr
               return { ...s, findings };
             });
             refreshProgress();
+            break;
+          case "concern":
+            setState((s) => {
+              if (!s) return s;
+              const i = s.concerns.findIndex((x) => x.id === m.concern.id);
+              const concerns = i >= 0 ? s.concerns.map((x) => (x.id === m.concern.id ? m.concern : x)) : [...s.concerns, m.concern];
+              return { ...s, concerns };
+            });
+            refreshProgress();
+            break;
+          case "signoff":
+            setState((s) => (s ? { ...s, inspection: { ...s.inspection, signoffs: m.signoffs, status: m.status } } : s));
+            break;
+          case "comment":
+            setState((s) => (s && !s.comments.some((x) => x.id === m.comment.id) ? { ...s, comments: [...s.comments, m.comment] } : s));
             break;
           case "check":
             setState((s) => (s ? { ...s, checks: [...s.checks, m.check] } : s));

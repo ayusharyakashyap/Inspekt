@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { Mic, MicOff, Eye, EyeOff, Camera, Radio, Headphones, Loader2, Send, Wrench, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Mic, MicOff, Eye, EyeOff, Camera, Radio, Headphones, Loader2, Send, Wrench, CheckCircle2, AlertTriangle, PenLine, X } from "lucide-react";
 import { useInspection } from "../lib/useInspection";
 import { wsUrl, isEmbed } from "../lib/api";
 import { MicStreamer, PcmPlayer, speak, startRecognition } from "../lib/audio";
 import { LiveEyes } from "../lib/camera";
 import { Logo, cx } from "../components/ui";
+import { SignOffPanel } from "../components/SignOff";
 
 type Line = { id: number; role: "user" | "model" | "tool" | "sys"; text: string; open?: boolean };
 type Mode = "offline" | "connecting" | "gemini-live" | "local-intent";
@@ -26,6 +27,7 @@ export default function Walk() {
   const [uploading, setUploading] = useState<string | null>(null);
   const [lastShot, setLastShot] = useState<string | null>(null);
   const [cmd, setCmd] = useState("");
+  const [signing, setSigning] = useState(false);
   const [level, setLevel] = useState(0);
   const [interim, setInterim] = useState("");
 
@@ -439,6 +441,18 @@ export default function Walk() {
         <div className="flex justify-between bg-[#0d1220] px-4 pb-2 font-mono text-[10px] text-slate-500">
           <span className="flex items-center gap-1"><CheckCircle2 className="h-3 w-3" />{p?.totals.checks ?? 0} pass · {p?.totals.known ?? 0} pre-existing</span>
           <span className="flex items-center gap-1"><AlertTriangle className="h-3 w-3" />{state?.findings.length ?? 0} {v?.findings.toLowerCase() ?? "findings"} · {undecided} awaiting Ops</span>
+        </div>
+      )}
+      <button onClick={() => setSigning(true)} className="flex items-center justify-center gap-1.5 bg-[#0d1220] pb-3 font-mono text-[11px] text-amber-300">
+        <PenLine className="h-3.5 w-3.5" /> {insp?.signoffs?.some((s) => s.party === "worker") ? "Signed · view sign-off" : "Finish & sign off"}
+      </button>
+      {signing && state && (
+        <div className="absolute inset-0 z-20 overflow-y-auto bg-[#0B0F17]/95 p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="font-bold">Sign-off</div>
+            <button onClick={() => setSigning(false)} className="rounded-full bg-white/10 p-1.5"><X className="h-4 w-4" /></button>
+          </div>
+          <SignOffPanel state={state} party="worker" endpoint={`/api/t/${token}/signoff`} askName dark />
         </div>
       )}
     </div>

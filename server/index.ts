@@ -19,6 +19,8 @@ import { steering } from "./services/steering.js";
 import { LiveInspectorSession } from "./services/geminiLiveProxy.js";
 import { askInspection } from "./services/opsAssistant.js";
 import { startRecord } from "./services/managedAgentReport.js";
+import * as concerns from "./services/concerns.js";
+import { REQUIRED as SIGN_REQUIRED, signOff, snapshotOf, statements } from "./services/signoff.js";
 import type { Inspection, User } from "./types.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), fileURLToPath(import.meta.url).includes(`${path.sep}dist${path.sep}`) ? "../.." : "..");
@@ -112,15 +114,21 @@ const publicInspection = (i: Inspection) => {
 };
 
 async function inspectionState(id: string, scope: "ops" | "client" | "worker") {
-  const [insp, findings, checks, events, reports, progress] = await Promise.all([
+  const [insp, findings, checks, events, reports, progress, concernList, comments] = await Promise.all([
     engine.mustInspection(id), ctx.data.listFindings(id), ctx.data.listChecks(id),
     ctx.data.listEvents(id, 80), ctx.data.listReports(id), engine.inspectionProgress(id),
+    ctx.data.listConcerns(id), ctx.data.listComments(id),
   ]);
   const baseline = insp.baselineInspectionId ? await ctx.data.getInspection(insp.baselineInspectionId) : null;
   return {
     inspection: scope === "ops" ? insp : publicInspection(insp),
     baseline: baseline ? { id: baseline.id, title: baseline.title, scheduledFor: baseline.scheduledFor, status: baseline.status } : null,
     findings, checks, progress, reports,
+    // The AI triage draft is for Ops only.
+    concerns: scope === "ops" ? concernList : concernList.map(concerns.forClient),
+    comments,
+    // What each party would agree to, and what is open right now (shown before signing).
+    signoff: { statements: statements(insp), required: SIGN_REQUIRED, current: await snapshotOf(insp) },
     events: scope === "client" ? [] : events,
     telemetry: telemetry.snapshot(id),
     platform: platform(),
@@ -288,7 +296,82 @@ app.post("/api/inspections/:id/status", async (c) => {
   return c.json({ ok: true, status });
 });
 
+/* ---- client concerns + comment threads ---- */
+
+const author = (user: User, via: "session" | "magic_link" = "session"): concerns.Author => ({ userId: user.id, name: user.name, role: user.role, via });
+
+async function concernForm(c: { req: { header: (k: string) => string | undefined; formData: () => Promise<FormData>; json: () => Promise<any> } }) {
+  if ((c.req.header("content-type") ?? "").includes("multipart/form-data")) {
+    const form = await c.req.formData();
+    return { text: String(form.get("text") ?? ""), room: (form.get("room") as string) || null, photo: await fileFrom(form.get("photo")) };
+  }
+  const b = z.object({ text: z.string().min(2).max(2000), room: z.string().max(80).nullable().optional() }).parse(await c.req.json());
+  return { text: b.text, room: b.room ?? null, photo: null };
+}
+
+app.post("/api/inspections/:id/concerns", async (c) => {
+  const { user, insp } = await requireInspection(c, c.req.param("id"), "concern");
+  const concern = await concerns.raiseConcern(insp.id, await concernForm(c), author(user));
+  return c.json({ ok: true, concern: scopeFor(user) === "ops" ? concern : concerns.forClient(concern) });
+});
+
+const RespondBody = z.object({ text: z.string().min(1).max(2000), aiDrafted: z.boolean().optional(), resolve: z.boolean().optional() });
+
+app.post("/api/inspections/:id/concerns/:concernId/respond", async (c) => {
+  const { user, insp } = await requireInspection(c, c.req.param("id"), "decide");
+  const body = RespondBody.parse(await c.req.json());
+  return c.json({ ok: true, ...(await concerns.respondToConcern(insp.id, c.req.param("concernId"), body, author(user))) });
+});
+
+app.post("/api/inspections/:id/concerns/:concernId/convert", async (c) => {
+  const { user, insp } = await requireInspection(c, c.req.param("id"), "decide");
+  return c.json({ ok: true, ...(await concerns.convertConcern(insp.id, c.req.param("concernId"), author(user))) });
+});
+
+const CommentBody = z.object({ text: z.string().min(1).max(2000) });
+
+app.post("/api/inspections/:id/threads/:threadId/comments", async (c) => {
+  const { user, insp } = await requireInspection(c, c.req.param("id"), "comment");
+  const { text } = CommentBody.parse(await c.req.json());
+  return c.json({ ok: true, comment: await concerns.addComment(insp.id, c.req.param("threadId"), text, author(user)) });
+});
+
+/* ---- sign-off ---- */
+
+const SignBody = z.object({ name: z.string().max(80).optional(), note: z.string().max(500).optional() });
+
+/** Signs as the caller's own party: worker → worker, client → client, ops/admin → ops (countersign). */
+app.post("/api/inspections/:id/signoff", async (c) => {
+  const { user, insp } = await requireInspection(c, c.req.param("id"), "sign");
+  const { note } = SignBody.parse(await c.req.json().catch(() => ({})));
+  const party = scopeFor(user);
+  return c.json({ ok: true, ...(await signOff(insp.id, party, { name: user.name, userId: user.id, via: "session" }, note)) });
+});
+
+app.post("/api/t/:token/signoff", async (c) => {
+  const r = await byToken(c.req.param("token"));
+  if (!r) return c.json({ ok: false, error: "unknown token" }, 404);
+  const { name, note } = SignBody.parse(await c.req.json().catch(() => ({})));
+  return c.json({ ok: true, ...(await signOff(r.inspection.id, r.role, { name: name || r.inspection.parties[r.role], userId: null, via: "magic_link" }, note)) });
+});
+
 /* ---- token links: worker (/walk/:token) and client (/client/:token) ---- */
+
+app.post("/api/t/:token/concerns", async (c) => {
+  const r = await byToken(c.req.param("token"), "client");
+  if (!r) return c.json({ ok: false, error: "client token required" }, 403);
+  const by: concerns.Author = { userId: null, name: r.inspection.parties.client, role: "client", via: "magic_link" };
+  const concern = await concerns.raiseConcern(r.inspection.id, await concernForm(c), by);
+  return c.json({ ok: true, concern: concerns.forClient(concern) });
+});
+
+app.post("/api/t/:token/threads/:threadId/comments", async (c) => {
+  const r = await byToken(c.req.param("token"));
+  if (!r) return c.json({ ok: false, error: "unknown token" }, 404);
+  const { text } = CommentBody.parse(await c.req.json());
+  const name = r.role === "worker" ? r.inspection.parties.worker : r.inspection.parties.client;
+  return c.json({ ok: true, comment: await concerns.addComment(r.inspection.id, c.req.param("threadId"), text, { userId: null, name, role: r.role, via: "magic_link" }) });
+});
 
 app.get("/api/t/:token/state", async (c) => {
   const r = await byToken(c.req.param("token"));
@@ -372,6 +455,12 @@ app.post("/api/demo/:inspectionId/simulate/:scenario", async (c) => {
   const say = (role: "user" | "model", text: string) => hub.broadcast(id, { type: "sim_utterance", role, text });
   const t = timer();
   const result: any[] = [];
+  if (s.tone === "concern") {
+    const insp = await engine.mustInspection(id);
+    const concern = await concerns.raiseConcern(id, { text: s.say, room: s.room }, { userId: null, name: insp.parties.client, role: "client", via: "simulation" });
+    telemetry.record(id, "liveTool", t(), `simulation · ${s.id}`);
+    return c.json({ ok: true, result: [{ concern }] });
+  }
   say("user", `Entering ${s.room}.`);
   result.push(await engine.setActiveRoom(id, s.room, "simulation"));
   say("user", s.say);

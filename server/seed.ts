@@ -8,8 +8,9 @@
  */
 import type {
   BBox, CategoryDef, Check, ChecklistItem, Finding, Inspection, InspectionTemplate, KnownCondition,
-  Org, Property, RoomDef, SeverityDef, User,
+  Org, Property, RoomDef, SeverityDef, SignOff, User,
 } from "./types.js";
+import { statements } from "./services/signoffText.js";
 
 const iso = (d: string) => new Date(d).toISOString();
 const NOW = () => new Date().toISOString();
@@ -410,7 +411,7 @@ export function buildInspection(id: string): Inspection {
   const template = structuredClone(templateById(s.templateId));
   const property = PROPERTIES.find((p) => p.id === s.propertyId)!;
   const org = ORGS.find((o) => o.id === template.orgId)!;
-  return {
+  const insp: Inspection = {
     id: s.id,
     orgId: org.id,
     propertyId: property.id,
@@ -433,8 +434,25 @@ export function buildInspection(id: string): Inspection {
     activeRoom: null,
     eventSeq: 0,
     findingSeq: 0,
+    signoffs: [],
     createdAt: NOW(),
   };
+  // Completed baseline inspections come already signed by the worker and the client.
+  if (s.status === "completed") insp.signoffs = seedSignoffs(insp);
+  return insp;
+}
+
+function seedSignoffs(insp: Inspection): SignOff[] {
+  const seeds = SEED_FINDINGS.filter((f) => f.inspectionId === insp.id);
+  const closing = new Set(insp.template.resolutions.filter((r) => r.closes).map((r) => r.id));
+  const prefix = insp.template.vocabulary.findingPrefix;
+  const openRefs = seeds.map((f, i) => ({ f, ref: `${prefix}-${String(i + 1).padStart(3, "0")}` })).filter((x) => !closing.has(x.f.decision)).map((x) => x.ref);
+  const st = statements(insp);
+  const at = (h: number) => new Date(new Date(insp.scheduledFor).getTime() + h * 3_600_000).toISOString();
+  const snapshot = { findings: seeds.length, open: openRefs.length, openRefs, openConcerns: 0, evidenceItems: seeds.filter((f) => f.samplePhoto).length, lastEventSeq: 0 };
+  return (["worker", "client"] as const).map((party, i) => ({
+    party, name: insp.parties[party], userId: null, via: "seed" as const, statement: st[party], note: null, snapshot, at: at(1 + i),
+  }));
 }
 
 export const SEED_INSPECTION_IDS = SEED_INSPECTIONS.map((s) => s.id);
@@ -447,7 +465,7 @@ export function seedFindingDoc(f: SeedFinding, seq: number, prefix: string, by: 
     severity: f.severity, category: f.category, checklistCode: f.checklistCode, standardCited: f.standardCited,
     recordNote: f.recordNote, boundingBox: f.samplePhoto?.bbox ?? null, rationale: null,
     photoKey: null, clipKey: null, evidence: [], assessMode: "gemini", assessModel: "seed", assessLatencyMs: null,
-    cost: null, decision: { type: f.decision, label: f.decision.replace(/_/g, " ").toLowerCase(), by, at }, decisionHistory: [],
+    cost: null, baseline: null, relatedKnownConditionId: null, decision: { type: f.decision, label: f.decision.replace(/_/g, " ").toLowerCase(), by, at }, decisionHistory: [],
     createdAt: at, updatedAt: at,
   };
 }
@@ -457,10 +475,10 @@ export function seedFindingDoc(f: SeedFinding, seq: number, prefix: string, by: 
 export interface DemoScenario {
   id: string;
   label: string;
-  tone: "pass" | "known" | "finding";
+  tone: "pass" | "known" | "finding" | "concern";
   room: string;
   say: string;
-  /** pass → log these checks; otherwise report a finding from `say`. */
+  /** pass → log these checks; concern → the client raises `say` as a concern; otherwise report a finding from `say`. */
   checks?: { item: string; code: string }[];
   checklistCode?: string;
   sample?: { file: string; bbox: BBox };
@@ -473,6 +491,8 @@ export const DEMO_SCENARIOS: Record<string, DemoScenario[]> = {
     { id: "quartz_gap", label: "Snag: 4mm quartz gap + photo", tone: "finding", room: "Kitchen", say: "There's a dark gap along the quartz backsplash silicone line, looks like four millimetres.", checklistCode: "K-02", sample: { file: "quartz-gap.jpg", bbox: { ymin: 445, xmin: 120, ymax: 545, xmax: 860 } } },
     { id: "hollow_tile", label: "Snag: hollow bathroom tile + photo", tone: "finding", room: "Master Bathroom", say: "Tapping rod sounds hollow on this floor tile, corner is chipped, I've marked it with tape.", checklistCode: "K-03", sample: { file: "hollow-tile.jpg", bbox: { ymin: 300, xmin: 330, ymax: 700, xmax: 690 } } },
     { id: "laminate_peel", label: "Snag: wardrobe laminate peel + photo", tone: "finding", room: "Master Bedroom", say: "Walnut laminate edge-banding is peeling near the wardrobe handle.", checklistCode: "MBR-01", sample: { file: "laminate-peel.jpg", bbox: { ymin: 360, xmin: 520, ymax: 760, xmax: 660 } } },
+    { id: "concern_tap", label: "Client: kitchen tap drips (new issue)", tone: "concern", room: "Kitchen", say: "The kitchen sink tap keeps dripping even when fully closed, started about a week after we moved in." },
+    { id: "concern_gap", label: "Client: backsplash gap (run quartz gap first → duplicate)", tone: "concern", room: "Kitchen", say: "There is a dark gap along the quartz backsplash silicone line in the kitchen." },
   ],
   "lentor-12-05-pre-handover": [
     { id: "pass_kitchen", label: "Pass: kitchen appliances", tone: "pass", room: "Kitchen", say: "Hob ignites on all burners, hood and oven working.", checks: [{ item: "Hob, hood and oven all working", code: "KT-02" }] },
@@ -482,11 +502,15 @@ export const DEMO_SCENARIOS: Record<string, DemoScenario[]> = {
   "arden-08-11-move-out": [
     { id: "pass_kitchen", label: "Pass: kitchen appliances clean", tone: "pass", room: "Kitchen", say: "Hob, hood and oven working and cleaned.", checks: [{ item: "Hob, hood and oven working and clean", code: "KT-02" }] },
     { id: "known_tile", label: "Pre-existing: chipped tile (on move-in record)", tone: "known", room: "Master Bathroom", say: "Master bathroom floor tile by the shower is chipped at the corner." },
-    { id: "laminate_peel", label: "New damage: wardrobe laminate peel + photo", tone: "finding", room: "Master Bedroom", say: "Wardrobe laminate edge is peeling off near the handle.", checklistCode: "MR-01", sample: { file: "laminate-peel.jpg", bbox: { ymin: 360, xmin: 520, ymax: 760, xmax: 660 } } },
+    { id: "laminate_peel", label: "New damage: wardrobe peel (move-in said OK)", tone: "finding", room: "Master Bedroom", say: "Wardrobe laminate edge is peeling off near the handle.", checklistCode: "MR-01", sample: { file: "laminate-peel.jpg", bbox: { ymin: 360, xmin: 520, ymax: 760, xmax: 660 } } },
+    { id: "worse_tile", label: "Claimed worse: tile chip vs move-in photo", tone: "finding", room: "Master Bathroom", say: "The chipped tile by the shower looks bigger now.", checklistCode: "BT-01", sample: { file: "hollow-tile.jpg", bbox: { ymin: 300, xmin: 330, ymax: 700, xmax: 690 } } },
+    { id: "wall_scuff", label: "No baseline: bedroom 2 wall scuffs", tone: "finding", room: "Bedroom 2", say: "Scuff marks and a dent on the bedroom two wall.", checklistCode: "LD-01", sample: { file: "wall-scuff.jpg", bbox: { ymin: 450, xmin: 230, ymax: 650, xmax: 680 } } },
+    { id: "concern_tile", label: "Tenant: \"tile chip was there at move-in\"", tone: "concern", room: "Master Bathroom", say: "The chipped bathroom floor tile was already there when I moved in, it's on the move-in report." },
   ],
   "tan-unpack": [
     { id: "pass_tv", label: "Pass: TV unwrapped OK", tone: "pass", room: "Living Room", say: "TV unwrapped, screen clean, powers on.", checks: [{ item: "OLED TV unwrapped — screen intact, powers on", code: "LV-02" }] },
     { id: "known_chair", label: "Pre-existing: chair #4 scratch", tone: "known", room: "Dining", say: "Dining chair four has a scratch on the back leg." },
-    { id: "sideboard_peel", label: "New damage: sideboard edge peeling + photo", tone: "finding", room: "Living Room", say: "Walnut sideboard edge-banding is lifting near the handle, wasn't like that before.", checklistCode: "LV-01", sample: { file: "laminate-peel.jpg", bbox: { ymin: 360, xmin: 520, ymax: 760, xmax: 660 } } },
+    { id: "sideboard_peel", label: "New damage: sideboard peel (pre-pack said OK)", tone: "finding", room: "Living Room", say: "Walnut sideboard edge-banding is lifting near the handle, wasn't like that before.", checklistCode: "LV-01", sample: { file: "laminate-peel.jpg", bbox: { ymin: 360, xmin: 520, ymax: 760, xmax: 660 } } },
+    { id: "lobby_scuff", label: "No baseline: wall scuffed during move", tone: "finding", room: "Living Room", say: "Scuff marks and a dent on the wall by the entrance door.", checklistCode: "PR-01", sample: { file: "wall-scuff.jpg", bbox: { ymin: 450, xmin: 230, ymax: 650, xmax: 680 } } },
   ],
 };

@@ -14,7 +14,7 @@ function declFor(insp: Inspection): FunctionDeclaration[] {
   return [
     {
       name: "query_findings",
-      description: `List ${t.vocabulary.findings.toLowerCase()} with optional filters. Returns ref, room, title, severity, category, ops-entered cost, decision.`,
+      description: `List ${t.vocabulary.findings.toLowerCase()} with optional filters. Returns ref, room, title, severity, category, ops-entered cost, decision and baseline comparison (new / worsened / pre_existing / no_baseline).`,
       parameters: {
         type: Type.OBJECT,
         properties: {
@@ -51,6 +51,7 @@ function declFor(insp: Inspection): FunctionDeclaration[] {
 const brief = (f: Finding) => ({
   ref: f.ref, room: f.room, title: f.title, severity: f.severity, category: f.category,
   cost: f.cost?.amount ?? null, decision: f.decision?.type ?? "undecided", status: f.status,
+  baseline: f.baseline ? `${f.baseline.verdict} (basis ${f.baseline.basis}${f.baseline.baselineRef ? ` ${f.baseline.baselineRef}` : ""}, ${f.baseline.confidence})` : null,
 });
 
 export async function runOpsTool(inspectionId: string, name: string, args: Record<string, any>) {

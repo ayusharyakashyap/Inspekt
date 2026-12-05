@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { QrCode, RotateCcw, Loader2, X, CheckCircle2, ShieldCheck, ScanSearch, ExternalLink, Smartphone, HardHat, Home, Zap, Eye, Headphones } from "lucide-react";
+import { QrCode, RotateCcw, Loader2, X, CheckCircle2, ShieldCheck, ScanSearch, ExternalLink, Smartphone, HardHat, Home, Zap, Eye, Headphones, MessageSquareWarning } from "lucide-react";
 import { useInspection } from "../lib/useInspection";
 import { api } from "../lib/api";
 import type { OrgSummary } from "../lib/types";
@@ -9,11 +9,11 @@ import { UserMenu } from "../components/UserMenu";
 
 interface Info {
   inspectionId: string; title: string; orgId: string; tokens: { worker: string; client: string };
-  scenarios: { id: string; label: string; tone: "pass" | "known" | "finding" }[];
+  scenarios: { id: string; label: string; tone: "pass" | "known" | "finding" | "concern" }[];
   urls: { walk: string; ops: string; client: string };
 }
 
-const TONE_ICON = { pass: CheckCircle2, known: ShieldCheck, finding: ScanSearch } as const;
+const TONE_ICON = { pass: CheckCircle2, known: ShieldCheck, finding: ScanSearch, concern: MessageSquareWarning } as const;
 
 /** Judge studio: worker phone, ops console and client portal for one inspection, side by side. */
 export default function Studio() {
@@ -105,6 +105,7 @@ export default function Studio() {
                 s.tone === "pass" && "border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10",
                 s.tone === "known" && "border-white/15 text-slate-300 hover:bg-white/5",
                 s.tone === "finding" && "border-red-500/40 text-red-300 hover:bg-red-500/10",
+                s.tone === "concern" && "border-sky-500/40 text-sky-300 hover:bg-sky-500/10",
               )}
             >
               {busy === s.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Icon className="h-3.5 w-3.5" />}

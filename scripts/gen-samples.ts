@@ -131,7 +131,43 @@ const lam = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
 <rect width="${W}" height="${H}" fill="url(#vig)"/>
 </svg>`;
 
-const jobs: [string, string][] = [["quartz-gap.jpg", quartz], ["hollow-tile.jpg", tile], ["laminate-peel.jpg", lam]];
+// 4. Painted wall above skirting with dark scuff marks and a small dent (bbox ≈ [380,300,640,720]).
+const scuff = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
+<defs>
+  ${noise("paint", 0.03, 3, 31, 0.08, "0.4 0.38 0.35")}
+  ${noise("speck", 0.9, 1, 17, 0.08)}
+  <filter id="smudge" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="6"/></filter>
+  <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2"/></filter>
+  <linearGradient id="wall" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#efebe4"/><stop offset="1" stop-color="#e2ddd4"/></linearGradient>
+  <linearGradient id="skirt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbfaf7"/><stop offset="1" stop-color="#dcd8d0"/></linearGradient>
+  <radialGradient id="dent" cx="45%" cy="40%" r="60%"><stop offset="0" stop-color="#8c857a" stop-opacity="0.55"/><stop offset="0.7" stop-color="#b8b1a5" stop-opacity="0.25"/><stop offset="1" stop-color="#e5e0d8" stop-opacity="0"/></radialGradient>
+  <linearGradient id="light" x1="0" y1="0" x2="1" y2="0.3"><stop offset="0" stop-color="#fff" stop-opacity="0.25"/><stop offset="0.6" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  ${vignette}
+</defs>
+<rect width="${W}" height="${H}" fill="url(#wall)"/>
+<rect width="${W}" height="${H}" filter="url(#paint)"/>
+<rect width="${W}" height="${H}" filter="url(#speck)"/>
+<!-- skirting board -->
+<rect x="0" y="${H * 0.82}" width="${W}" height="${H * 0.18}" fill="url(#skirt)"/>
+<rect x="0" y="${H * 0.82}" width="${W}" height="4" fill="#cfc9bf"/>
+<!-- scuff marks: dragged furniture -->
+<g filter="url(#smudge)" opacity="0.75">
+  <path d="M${W * 0.25} ${H * 0.5} C ${W * 0.35} ${H * 0.47}, ${W * 0.45} ${H * 0.49}, ${W * 0.56} ${H * 0.46}" stroke="#4a443d" stroke-width="16" fill="none" stroke-linecap="round"/>
+  <path d="M${W * 0.3} ${H * 0.56} C ${W * 0.4} ${H * 0.55}, ${W * 0.48} ${H * 0.57}, ${W * 0.53} ${H * 0.55}" stroke="#5b544b" stroke-width="10" fill="none" stroke-linecap="round"/>
+</g>
+<g filter="url(#soft)" opacity="0.8">
+  <path d="M${W * 0.27} ${H * 0.495} L ${W * 0.52} ${H * 0.468}" stroke="#2f2a25" stroke-width="3" fill="none"/>
+  <path d="M${W * 0.33} ${H * 0.552} L ${W * 0.5} ${H * 0.548}" stroke="#2f2a25" stroke-width="2" fill="none"/>
+</g>
+<!-- dent with chipped paint -->
+<ellipse cx="${W * 0.63}" cy="${H * 0.6}" rx="46" ry="34" fill="url(#dent)"/>
+<path d="M${W * 0.61} ${H * 0.585} q 18 -10 34 4 q -6 16 -28 14 z" fill="#cfc6b8" stroke="#9b9284" stroke-width="2"/>
+<path d="M${W * 0.62} ${H * 0.62} q 16 6 30 -2" stroke="#fbfaf7" stroke-width="3" fill="none" opacity="0.8"/>
+<rect width="${W}" height="${H}" fill="url(#light)"/>
+<rect width="${W}" height="${H}" fill="url(#vig)"/>
+</svg>`;
+
+const jobs: [string, string][] = [["quartz-gap.jpg", quartz], ["hollow-tile.jpg", tile], ["laminate-peel.jpg", lam], ["wall-scuff.jpg", scuff]];
 for (const [name, svg] of jobs) {
   const file = path.join(out, name);
   await sharp(Buffer.from(svg)).blur(0.6).modulate({ saturation: 1.05 }).jpeg({ quality: 86, mozjpeg: true }).toFile(file);

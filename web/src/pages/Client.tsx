@@ -5,6 +5,8 @@ import { useInspection } from "../lib/useInspection";
 import { api, isEmbed, mediaUrl, money, hhmmss } from "../lib/api";
 import type { Report } from "../lib/types";
 import { FindingCard } from "../components/FindingCard";
+import { ClientConcernCard, RaiseConcern } from "../components/Concerns";
+import { SignOffPanel } from "../components/SignOff";
 import { GeminiBadge, Logo, Panel, Pill, StorageBadge, cx } from "../components/ui";
 import { UserMenu } from "../components/UserMenu";
 
@@ -27,6 +29,8 @@ export default function ClientPage() {
   const t = insp.template;
   const v = t.vocabulary;
   const report: Report | undefined = state.reports[0];
+  const thread = (id: string) => state.comments.filter((c) => c.threadId === id);
+  const post = (threadId: string) => (text: string) => api(`/api/t/${token}/threads/${threadId}/comments`, { json: { text } });
 
   const generate = async () => {
     setStarting(true);
@@ -115,6 +119,25 @@ export default function ClientPage() {
           </div>
         </Panel>
 
+        {/* client concerns */}
+        <Panel title={`Your concerns`} right={<span className="font-mono text-[10px] text-slate-400">replies from {insp.parties.ops}</span>}>
+          <RaiseConcern inspection={insp} endpoint={`/api/t/${token}/concerns`} />
+          {state.concerns.length > 0 && (
+            <div className="space-y-2 border-t border-slate-200 p-4">
+              {[...state.concerns].reverse().map((c) => (
+                <ClientConcernCard key={c.id} c={c} comments={thread(c.id)} post={post(c.id)} />
+              ))}
+            </div>
+          )}
+        </Panel>
+
+        {/* sign-off */}
+        <Panel title="Sign-off">
+          <div className="p-4">
+            <SignOffPanel state={state} party="client" endpoint={`/api/t/${token}/signoff`} askName />
+          </div>
+        </Panel>
+
         {/* handover pack */}
         <Panel
           title={v.reportTitle}
@@ -187,7 +210,7 @@ export default function ClientPage() {
           <h2 className="mb-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Live {v.findings.toLowerCase()} register</h2>
           <div className="space-y-3">
             {[...findings].reverse().map((f) => (
-              <FindingCard key={f.id} finding={f} inspection={insp} mode="client" />
+              <FindingCard key={f.id} finding={f} inspection={insp} mode="client" comments={thread(f.id)} postComment={post(f.id)} />
             ))}
             {!findings.length && <div className="rounded-xl border border-dashed border-slate-300 bg-white/70 p-8 text-center font-mono text-[12px] text-slate-400">Nothing recorded yet.</div>}
           </div>

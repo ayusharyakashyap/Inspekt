@@ -35,6 +35,30 @@ The backend no longer knows about BTOs, snags or SGD. Everything domain-specific
 
 Helpers in `web/src/lib/api.ts`: `severityOf(insp, id)`, `categoryOf(insp, id)`, `money(currency, n)`, `shortHash(sha)`. `sgd`, `TRADE_LABEL` and `CREW` are gone.
 
+## 1b. Baseline comparison (move-out ← move-in, unpack ← pre-pack)
+
+When `inspection.baselineInspectionId` is set, each finding gets `finding.baseline` a moment after it is assessed (another `finding` WS message). It stays `null` while comparing, and always `null` for inspections without a baseline.
+
+```ts
+baseline: {
+  verdict: "new" | "pre_existing" | "worsened" | "no_baseline",
+  basis: "photo" | "checklist_pass" | "text_note" | "none",   // what the verdict rests on
+  confidence: "high" | "medium" | "low",                       // high only with a baseline photo
+  explanation, indicativeSigns,                                 // indicativeSigns only for no_baseline
+  baselineInspectionTitle, baselineAt, baselineRef,             // e.g. "MI-001" or checklist code "MR-01"
+  baselineText, baselinePhotoKey, baselinePhotoSha256,          // show the old photo side by side if present
+  mode, model
+}
+```
+
+UI rules:
+- Show the verdict and **always show the basis**. "New, based on a passing check, no photo" is weaker than "new, based on a photo", and users should see that.
+- `no_baseline` must be visibly flagged: *"No baseline: the decision on this item is a judgment call."* It is never shown as "new".
+- Never phrase it as liability ("tenant caused…"). Ops decides that with the resolution buttons.
+- `finding.relatedKnownConditionId` is set when the worker said a known condition "got worse" (e.g. "MI-001").
+
+The placeholder `BaselinePanel` lives in `FindingCard.tsx`.
+
 ## 2. Routes (pages)
 
 | Route | Who can open it | Was |
@@ -69,7 +93,7 @@ Guarded routes use `<RequireRole roles={[...]}>` (`web/src/lib/auth.tsx`): anony
 | GET | `/api/orgs` | Login required. Orgs (admin: all; others: own), each with `templates[]` and the `inspections[]` the user may read |
 | GET | `/api/orgs/:orgId/inspections` | ops/admin. Same summaries for one org |
 | GET | `/api/templates/:templateId` | Login required. Full template |
-| GET | `/api/inspections/:id/state` | Login + access. `{role, user, inspection, baseline, findings, checks, events, reports, progress, telemetry, platform}`. `role` is the scope (`ops` / `worker` / `client`) |
+| GET | `/api/inspections/:id/state` | Login + access. `{role, user, inspection, baseline, findings, checks, events, reports, concerns, comments, signoff, progress, telemetry, platform}`. `role` is the scope (`ops` / `worker` / `client`) |
 | POST | `/api/inspections/:id/findings/:fid/decision` | `{type: resolutionId, crew?, note?, override?}`. 400 if the id isn't in the template |
 | POST | `/api/inspections/:id/findings/:fid/cost` | **New.** `{amount: number \| null, note?}` |
 | POST | `/api/inspections/:id/ask` | `{question}` → `{answer, mode, calls[]}` |
@@ -80,6 +104,14 @@ Guarded routes use `<RequireRole roles={[...]}>` (`web/src/lib/auth.tsx`): anony
 | POST | `/api/t/:token/quick-snap` | unchanged shape. Response: `known` / `known_condition_id` instead of `waived` / `waiver_id`; `finding` instead of `snag` |
 | POST | `/api/t/:token/record` | was `/handover` |
 | GET | `/api/demo/info?inspection=<id>` | `{tokens: {worker, client}, scenarios[], urls: {walk, ops, client}}`. All `/api/demo/*` need admin, or ops of that org |
+| POST | `/api/inspections/:id/concerns` | **New.** Client (session). multipart `text`, `room?`, `photo?` (or JSON `{text, room?}`) → `{concern}` |
+| POST | `/api/inspections/:id/concerns/:cid/respond` | **New.** Ops. `{text, aiDrafted?, resolve?}` → posts a comment, status `responded` / `resolved` |
+| POST | `/api/inspections/:id/concerns/:cid/convert` | **New.** Ops. Makes a finding (`source: "client_concern"`) carrying the concern's photo (same SHA-256), then the usual assessment. 400 if already converted |
+| POST | `/api/inspections/:id/threads/:threadId/comments` | **New.** `{text}`. `threadId` = a finding id or concern id. Ops, assigned client or assigned worker |
+| POST | `/api/inspections/:id/signoff` | **New.** `{note?}`. Signs as the caller's party (worker / client / ops; admin counts as ops). Returns `{already_signed, signoff, signoffs, status}` |
+| POST | `/api/t/:token/signoff` | **New.** `{name?, note?}` via a worker or client magic link (`name` is typed by the signer) |
+| POST | `/api/t/:token/concerns` | **New.** Same as above via the client magic link |
+| POST | `/api/t/:token/threads/:threadId/comments` | **New.** Same via a worker or client magic link |
 | POST | `/api/demo/reset?inspection=<id>` | omit `inspection` to reset all |
 | POST | `/api/demo/:inspectionId/simulate/:scenarioId` | scenario ids come from `/api/demo/info` |
 
@@ -102,6 +134,9 @@ Every message now carries `inspectionId`.
 | `{type:"unit", unit}` | `{type:"active_room", activeRoom}` |
 | `{type:"capture_request", snagId}` | `{type:"capture_request", findingId}` |
 | — | `{type:"inspection_status", status}` |
+| — | `{type:"concern", concern}`: **new**; upsert by `id`. Client/worker sockets get `triage: null` |
+| — | `{type:"comment", comment}`: **new**; append (dedupe by `id`) |
+| — | `{type:"signoff", signoffs, status}`: **new**; replace `inspection.signoffs` and `status` |
 | `check`, `event`, `report`, `telemetry`, `steer`, `sim_utterance`, `reset` | unchanged |
 
 Telemetry metric `neonVision` was renamed to `vision`.
@@ -110,13 +145,29 @@ Telemetry metric `neonVision` was renamed to `vision`.
 
 ## 5. Event types (audit trail)
 
-`inspection_created`, `inspection_started`, `room_entered`, `check_passed`, `known_condition_acknowledged`, `finding_opened`, `evidence_uploaded` (payload `evidence[]` with `sha256`), `finding_assessed`, `cost_set`, `ops_decision`, `decision_duplicate_ignored`, `ops_query`, `record_generated`. `EventDoc.unit_id` is now `inspection_id`.
+`inspection_created`, `inspection_started`, `room_entered`, `check_passed`, `known_condition_acknowledged`, `finding_opened`, `evidence_uploaded` (payload `evidence[]` with `sha256`), `finding_assessed`, `baseline_compared` (`verdict`, `basis`, `baselineRef`; `needs_review` when no baseline), `cost_set`, `ops_decision`, `decision_duplicate_ignored`, `ops_query`, `record_generated`, and for concerns: `concern_raised` (photo `sha256`), `concern_triaged` (`kind`, `relatedRef`), `concern_responded`, `concern_resolved`, `concern_converted` (`findingRef`), `evidence_linked`, `comment_added`, and `inspection_signed` (`party`, `open`, `openRefs`, `note`), `inspection_completed`. `EventDoc.unit_id` is now `inspection_id`.
+
+## 5b. Client concerns + comment threads
+
+- A **Concern** (`CC-001`…) is raised by the client: `{ref, raisedBy, room, text, photoKey, evidence[], status: "triaging" | "open" | "responded" | "resolved", triage, linkedFindingId, linkedFindingRef}`.
+- `triage` is an **Ops-only AI draft**: `{kind: "duplicate" | "known_condition" | "new_issue" | "question", relatedFindingRef, relatedKnownConditionId, severity, category, checklistCode, summary, suggestedReply, confidence, mode}`. The server sends `null` to clients and workers. It arrives a moment after the concern (status `triaging` → `open`). The suggested reply never mentions costs or liability. Show it as an editable draft; send `aiDrafted: true` if Ops sent it unedited.
+- Ops actions: **Send**, **Send & resolve**, **Log as finding** (convert).
+- A **Comment** is `{threadType: "finding" | "concern", threadId, author: {name, role}, text, aiDrafted}`. Group by `threadId`. Clients use finding threads to question or dispute a finding.
+- Concerns and comments appear on the generated record.
+- Demo: Studio scenario buttons with `tone: "concern"` raise one as the client (e.g. `concern_tap`, `concern_gap` on #14-22, `concern_tile` on the move-out).
+- Placeholder UI: `components/Concerns.tsx` (`RaiseConcern`, `ClientConcernCard`, `OpsConcernCard`, `CommentThread`), wired in `Client.tsx`, `Ops.tsx` and `FindingCard.tsx` (`comments` / `postComment` props).
+
+## 5c. Sign-off
+
+- `inspection.signoffs[]`: `{party: "worker" | "client" | "ops", name, via, statement, note, snapshot: {findings, open, openRefs, openConcerns, evidenceItems}, at}`.
+- `state.signoff`: `{statements: {worker, client, ops}, required: ["worker", "client"], current: snapshot}`. Show the party's statement and `current` before they sign; the server saves that snapshot with the signature.
+- Worker + client signed → `status: "completed"`. Ops countersigning is optional. Signing again returns `already_signed`.
+- The record shows each signature, its statement and snapshot, and flags findings added after a signature.
+- Placeholder UI: `components/SignOff.tsx` (`SignOffPanel`), used in `Walk.tsx` ("Finish & sign off" overlay), `Client.tsx` and the `Ops.tsx` sidebar.
 
 ## 6. Coming next on the backend (so the UI can leave room)
 
-- **Baseline comparison:** findings in move-out and unpack get a `baseline` verdict (`new` / `pre_existing` / `worsened`) with a side-by-side photo of the earlier evidence.
-- **Client concerns:** the client raises an issue with a photo after move-in, Gemini sorts it, and ops replies. Comment threads on each finding.
-- **Sign-off:** worker and client sign the inspection; shown on the record.
+- Nothing contract-changing planned before the demo. Stretch goals: a movers inventory list, and importing an old PDF report as a baseline.
 
 ## Reconciling
 

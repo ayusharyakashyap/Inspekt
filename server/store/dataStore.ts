@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Firestore } from "@google-cloud/firestore";
-import type { Org, Property, InspectionTemplate, Inspection, Finding, Check, EventDoc, Report, Decision, User } from "../types.js";
+import type { Org, Property, InspectionTemplate, Inspection, Finding, Check, EventDoc, Report, Decision, User, Concern, Comment } from "../types.js";
 import { config } from "../config.js";
 
 export interface DecideResult {
@@ -52,6 +52,14 @@ export interface DataStore {
   putReport(r: Report): Promise<void>;
   patchReport(id: string, reportId: string, patch: Partial<Report>): Promise<Report>;
   listReports(id: string): Promise<Report[]>;
+  /* client concerns + comment threads */
+  nextConcernSeq(id: string): Promise<number>;
+  listConcerns(id: string): Promise<Concern[]>;
+  getConcern(id: string, concernId: string): Promise<Concern | null>;
+  putConcern(c: Concern): Promise<void>;
+  patchConcern(id: string, concernId: string, patch: Partial<Concern>): Promise<Concern>;
+  listComments(id: string): Promise<Comment[]>;
+  addComment(c: Comment): Promise<void>;
 }
 
 const now = () => new Date().toISOString();
@@ -70,6 +78,8 @@ interface LocalShape {
   checks: Record<string, Check[]>;
   events: Record<string, EventDoc[]>;
   reports: Record<string, Record<string, Report>>;
+  concerns: Record<string, Record<string, Concern>>;
+  comments: Record<string, Comment[]>;
 }
 
 class Mutex {
@@ -81,7 +91,7 @@ class Mutex {
   }
 }
 
-const empty = (): LocalShape => ({ orgs: {}, properties: {}, templates: {}, users: {}, inspections: {}, findings: {}, checks: {}, events: {}, reports: {} });
+const empty = (): LocalShape => ({ orgs: {}, properties: {}, templates: {}, users: {}, inspections: {}, findings: {}, checks: {}, events: {}, reports: {}, concerns: {}, comments: {} });
 
 export class LocalStore implements DataStore {
   readonly kind = "local" as const;
@@ -174,6 +184,8 @@ export class LocalStore implements DataStore {
       this.db.checks[insp.id] = [];
       this.db.events[insp.id] = [];
       this.db.reports[insp.id] = {};
+      this.db.concerns[insp.id] = {};
+      this.db.comments[insp.id] = [];
       this.flush();
     });
   }
@@ -261,6 +273,45 @@ export class LocalStore implements DataStore {
   async listReports(id: string) {
     return Object.values(this.db.reports[id] ?? {}).map((r) => this.clone(r)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
+  nextConcernSeq(id: string) {
+    return this.lock.run(() => {
+      const i = this.insp(id);
+      i.concernSeq = (i.concernSeq ?? 0) + 1;
+      this.flush();
+      return i.concernSeq;
+    });
+  }
+  async listConcerns(id: string) {
+    return Object.values(this.db.concerns[id] ?? {}).map((c) => this.clone(c)).sort((a, b) => a.seq - b.seq);
+  }
+  async getConcern(id: string, cid: string) {
+    const c = this.db.concerns[id]?.[cid];
+    return c ? this.clone(c) : null;
+  }
+  putConcern(c: Concern) {
+    return this.lock.run(() => {
+      (this.db.concerns[c.inspectionId] ??= {})[c.id] = this.clone(c);
+      this.flush();
+    });
+  }
+  patchConcern(id: string, cid: string, patch: Partial<Concern>) {
+    return this.lock.run(() => {
+      const c = this.db.concerns[id]?.[cid];
+      if (!c) throw new Error("concern not found");
+      Object.assign(c, patch, { updatedAt: now() });
+      this.flush();
+      return this.clone(c);
+    });
+  }
+  async listComments(id: string) {
+    return this.clone(this.db.comments[id] ?? []);
+  }
+  addComment(c: Comment) {
+    return this.lock.run(() => {
+      (this.db.comments[c.inspectionId] ??= []).push(this.clone(c));
+      this.flush();
+    });
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -269,7 +320,7 @@ export class LocalStore implements DataStore {
 /*   inspections/{id}/{findings,checks,events,reports}/{docId}                 */
 /* -------------------------------------------------------------------------- */
 
-type Sub = "findings" | "checks" | "events" | "reports";
+type Sub = "findings" | "checks" | "events" | "reports" | "concerns" | "comments";
 
 export class FirestoreStore implements DataStore {
   readonly kind = "firestore" as const;
@@ -330,7 +381,7 @@ export class FirestoreStore implements DataStore {
     return (await this.getInspection(id))!;
   }
   async resetInspection(insp: Inspection) {
-    for (const name of ["findings", "checks", "events", "reports"] as const) await this.fs.recursiveDelete(this.sub(insp.id, name));
+    for (const name of ["findings", "checks", "events", "reports", "concerns", "comments"] as const) await this.fs.recursiveDelete(this.sub(insp.id, name));
     await this.ref(insp.id).set(insp);
   }
   async nextFindingSeq(id: string) {
@@ -400,5 +451,34 @@ export class FirestoreStore implements DataStore {
   }
   async listReports(id: string) {
     return (await this.sub(id, "reports").orderBy("createdAt", "desc").get()).docs.map((d) => d.data() as Report);
+  }
+  async nextConcernSeq(id: string) {
+    return this.fs.runTransaction(async (tx) => {
+      const d = await tx.get(this.ref(id));
+      const seq = ((d.data() as Inspection).concernSeq ?? 0) + 1;
+      tx.update(this.ref(id), { concernSeq: seq });
+      return seq;
+    });
+  }
+  async listConcerns(id: string) {
+    return (await this.sub(id, "concerns").orderBy("seq").get()).docs.map((d) => d.data() as Concern);
+  }
+  async getConcern(id: string, cid: string) {
+    const d = await this.sub(id, "concerns").doc(cid).get();
+    return d.exists ? (d.data() as Concern) : null;
+  }
+  async putConcern(c: Concern) {
+    await this.sub(c.inspectionId, "concerns").doc(c.id).set(c);
+  }
+  async patchConcern(id: string, cid: string, patch: Partial<Concern>) {
+    const ref = this.sub(id, "concerns").doc(cid);
+    await ref.set({ ...patch, updatedAt: now() }, { merge: true });
+    return (await ref.get()).data() as Concern;
+  }
+  async listComments(id: string) {
+    return (await this.sub(id, "comments").orderBy("createdAt").get()).docs.map((d) => d.data() as Comment);
+  }
+  async addComment(c: Comment) {
+    await this.sub(c.inspectionId, "comments").doc(c.id).set(c);
   }
 }

@@ -9,10 +9,13 @@ import { hub } from "../hub.js";
 import { telemetry, timer } from "../telemetry.js";
 import type { Inspection, Finding, Check, Decision, ChecklistItem, KnownCondition, BBox, EvidenceItem, FindingSource, CostEntry } from "../types.js";
 import { assessFinding } from "./geminiAssessor.js";
+import { baselineCandidates, compareWithBaseline } from "./baseline.js";
 import { steering } from "./steering.js";
 
 const now = () => new Date().toISOString();
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+/** Words that mean "this known condition has changed", e.g. "the chip is bigger now". */
+const WORSE = /\b(worse|worsened|spread|spreading|bigger|larger|grown|longer|deeper|now cracked|new crack|got worse)\b/i;
 export const sha256 = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 
 export async function mustInspection(id: string): Promise<Inspection> {
@@ -136,6 +139,8 @@ export interface ReportFindingArgs {
   source?: FindingSource;
   /** When true the server asks the worker's device to capture HD still + 5s clip immediately. */
   requestCapture?: boolean;
+  /** Skip the known-condition short-circuit (Ops explicitly converting a client concern). */
+  force?: boolean;
 }
 
 export async function reportFinding(inspectionId: string, args: ReportFindingArgs, actor = "worker") {
@@ -143,9 +148,11 @@ export async function reportFinding(inspectionId: string, args: ReportFindingArg
   const v = insp.template.vocabulary;
   const room = (args.room && matchRoom(insp, args.room)?.name) || insp.activeRoom || null;
 
-  // Known conditions (signed waivers, or findings carried over from the baseline inspection) never reach Ops.
-  const known = (args.known_condition_id && insp.knownConditions.find((k) => k.id === args.known_condition_id)) || matchKnown(insp, args.description, room);
-  if (known) {
+  // Known conditions (signed waivers, or findings carried over from the baseline inspection) never reach Ops —
+  // unless the worker says a baseline condition has got worse, in which case it opens as a finding linked to it.
+  const known = args.force ? null : ((args.known_condition_id && insp.knownConditions.find((k) => k.id === args.known_condition_id)) || matchKnown(insp, args.description, room));
+  const worse = !!known && known.source === "baseline" && !args.known_condition_id && WORSE.test(args.description);
+  if (known && !worse) {
     const check: Check = {
       id: randomUUID(), inspectionId, room: room ?? known.room, item: args.description, checklistCode: null,
       status: "known_condition", knownConditionId: known.id, createdAt: now(),
@@ -167,13 +174,18 @@ export async function reportFinding(inspectionId: string, args: ReportFindingArg
     severity: null, category: item?.category ?? null, checklistCode: item?.code ?? null, standardCited: null,
     recordNote: null, boundingBox: null, rationale: null,
     photoKey: null, clipKey: null, evidence: [], assessMode: null, assessModel: null, assessLatencyMs: null,
-    cost: null, decision: null, decisionHistory: [], createdAt: now(), updatedAt: now(),
+    cost: null, baseline: null, relatedKnownConditionId: worse ? known!.id : null, decision: null, decisionHistory: [], createdAt: now(), updatedAt: now(),
   };
   await ctx.data.putFinding(finding);
-  await logEvent(inspectionId, "finding_opened", actor, finding.room, { findingId: finding.id, ref: finding.ref, description: args.description, checklistCode: finding.checklistCode, source: finding.source });
+  await logEvent(inspectionId, "finding_opened", actor, finding.room, { findingId: finding.id, ref: finding.ref, description: args.description, checklistCode: finding.checklistCode, source: finding.source, relatedKnownConditionId: finding.relatedKnownConditionId });
   hub.broadcast(inspectionId, { type: "finding", finding });
   if (args.requestCapture !== false) requestCapture(inspectionId, finding.id, args.description);
-  return { ok: true, known: false, finding_id: finding.id, ref: finding.ref, checklist_code: finding.checklistCode, capture: "requested", say: `Opening ${finding.ref}, capturing photo and clip.` };
+  let say = worse ? `Opening ${finding.ref} as a possible change to ${known!.id}, capturing photo and clip.` : `Opening ${finding.ref}, capturing photo and clip.`;
+  // No baseline record for this room/item → ask for stronger evidence now, while the worker is still there.
+  const baseline = await baselineCandidates(insp, finding.room, finding.checklistCode).catch(() => null);
+  const noBaseline = !!baseline && !baseline.candidates.some((c) => !finding.checklistCode || c.checklistCode === finding.checklistCode);
+  if (noBaseline) say += ` No ${v.knownCondition.toLowerCase()} covers this — take a wide shot and a close-up.`;
+  return { ok: true, known: false, finding_id: finding.id, ref: finding.ref, checklist_code: finding.checklistCode, capture: "requested", baseline: baseline ? (noBaseline ? "none" : "available") : null, say };
 }
 
 export function requestCapture(inspectionId: string, findingId: string, reason: string) {
@@ -237,10 +249,29 @@ export async function runAssessment(inspectionId: string, findingId: string, pho
       r.mode === "heuristic" && r.note ? "needs_review" : "ok", Math.round(ms),
     );
     hub.broadcast(inspectionId, { type: "finding", finding: updated });
+    if (insp.baselineInspectionId) await runBaselineComparison(insp, updated, photo);
   } catch (e: any) {
     const updated = await ctx.data.patchFinding(inspectionId, findingId, { status: "needs_review" });
     await logEvent(inspectionId, "assessment_failed", "gemini", finding.room, { findingId, error: String(e?.message ?? e) }, "needs_review");
     hub.broadcast(inspectionId, { type: "finding", finding: updated });
+  }
+}
+
+/** Compares against the baseline inspection after assessment (so the refined checklist code is used). */
+export async function runBaselineComparison(insp: Inspection, finding: Finding, photo: Buffer) {
+  const elapsed = timer();
+  try {
+    const baseline = await compareWithBaseline(insp, finding, photo);
+    if (!baseline) return;
+    const updated = await ctx.data.patchFinding(insp.id, finding.id, { baseline });
+    await logEvent(
+      insp.id, "baseline_compared", baseline.model ?? "heuristic", finding.room,
+      { findingId: finding.id, ref: finding.ref, verdict: baseline.verdict, basis: baseline.basis, confidence: baseline.confidence, baselineInspectionId: baseline.baselineInspectionId, baselineRef: baseline.baselineRef, baselinePhotoSha256: baseline.baselinePhotoSha256, mode: baseline.mode },
+      baseline.verdict === "no_baseline" ? "needs_review" : "ok", Math.round(elapsed()),
+    );
+    hub.broadcast(insp.id, { type: "finding", finding: updated });
+  } catch (e: any) {
+    await logEvent(insp.id, "baseline_compare_failed", "system", finding.room, { findingId: finding.id, error: String(e?.message ?? e) }, "needs_review");
   }
 }
 

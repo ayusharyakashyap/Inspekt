@@ -73,12 +73,12 @@ async function runRecord(inspectionId: string, reportId: string, mediaBase: stri
     hub.broadcast(inspectionId, { type: "report", report: r });
   };
   try {
-    const [insp, findings, checks, events] = await Promise.all([mustInspection(inspectionId), ctx.data.listFindings(inspectionId), ctx.data.listChecks(inspectionId), ctx.data.listEvents(inspectionId, 1000)]);
+    const [insp, findings, checks, events, concerns, comments] = await Promise.all([mustInspection(inspectionId), ctx.data.listFindings(inspectionId), ctx.data.listChecks(inspectionId), ctx.data.listEvents(inspectionId, 1000), ctx.data.listConcerns(inspectionId), ctx.data.listComments(inspectionId)]);
     const t = insp.template;
     const math = computeRecordMath(insp, findings);
     const payload = {
       inspection: { title: insp.title, type: insp.type, template: t.name, template_version: t.version, property: insp.property, parties: insp.parties, vocabulary: t.vocabulary, severities: t.severities, categories: t.categories, known_conditions: insp.knownConditions },
-      findings: findings.map((f) => ({ ref: f.ref, room: f.room, title: f.title, severity: f.severity, category: f.category, standard: f.standardCited, record_note: f.recordNote, ops_cost: f.cost?.amount ?? null, decision: f.decision?.label ?? null, evidence_sha256: f.evidence.map((e) => e.sha256) })),
+      findings: findings.map((f) => ({ ref: f.ref, room: f.room, title: f.title, severity: f.severity, category: f.category, standard: f.standardCited, record_note: f.recordNote, ops_cost: f.cost?.amount ?? null, decision: f.decision?.label ?? null, evidence_sha256: f.evidence.map((e) => e.sha256), baseline: f.baseline ? { verdict: f.baseline.verdict, basis: f.baseline.basis, confidence: f.baseline.confidence, ref: f.baseline.baselineRef, explanation: f.baseline.explanation } : null })),
       checks: checks.map((c) => ({ room: c.room, item: c.item, status: c.status, known_condition: c.knownConditionId ?? null })),
       audit_events: events.map((e) => ({ seq: e.seq, type: e.event_type, room: e.room, status: e.status, at: e.created_at })),
       deterministic_figures: math,
@@ -96,7 +96,7 @@ async function runRecord(inspectionId: string, reportId: string, mediaBase: stri
       try {
         await push({ kind: "reasoning", title: `Launching managed agent ${config.managedAgent}`, detail: "environment: remote · background: true" });
         const prompt = `You are preparing the "${t.vocabulary.reportTitle}" for a ${t.name} carried out by ${insp.parties.ops}.
-Use the remote sandbox to verify the deterministic figures provided (counts per severity and category, SLA due dates from each severity's slaDays, totals of costs ENTERED BY OPS, and contract holdback if present). Never estimate or invent costs.
+Use the remote sandbox to verify the deterministic figures provided (counts per severity and category, SLA due dates from each severity's slaDays, totals of costs ENTERED BY OPS, and contract holdback if present). Never estimate or invent costs. Where findings carry a baseline comparison, summarize it factually (new / worsened / pre-existing / no baseline record) without assigning liability.
 Then reply with ONLY a JSON object: {"executive_summary": string, "category_notes": [{"category": string, "note": string}], "recommendation": string, "closing_statement": string}.
 DATA:
 ${JSON.stringify(payload)}`;
@@ -164,7 +164,7 @@ ${JSON.stringify(payload)}`;
 
     await push({ kind: "math", title: "Deterministic schedule & totals", detail: `${math.findings} items · ${math.open} open · Ops-entered cost ${math.currency} ${math.costTotal}${math.contract ? ` · holdback ${math.currency} ${math.contract.holdback}` : ""}` });
     const generatedAt = new Date(Date.now() + 8 * 3600_000).toISOString(); // SGT display
-    const html = renderRecordHtml({ insp, findings, checks, events, math, narrative, mode: mode!, engineLabel, mediaBase, generatedAt });
+    const html = renderRecordHtml({ insp, findings, checks, events, math, narrative, mode: mode!, engineLabel, mediaBase, generatedAt, concerns, comments });
     const htmlKey = `inspections/${inspectionId}/reports/${reportId}.html`;
     await ctx.media.put(htmlKey, Buffer.from(html, "utf8"), "text/html; charset=utf-8");
     await push({ kind: "report", title: "Final record saved", detail: ctx.media.locate(htmlKey) }, {

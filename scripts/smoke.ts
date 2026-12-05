@@ -222,6 +222,156 @@ ok(moNew.body?.result?.[1]?.ref === "MO-001", "new damage opens MO-001");
 const moState = (await j(`/api/inspections/${MO}/state`)).body;
 ok(moState.baseline?.id === "arden-08-11-move-in" && moState.inspection.template.resolutions.some((r: any) => r.id === "TENANT_LIABLE"), "move-out links baseline + tenancy resolutions");
 
+console.log("\nbaseline comparison");
+const compared = async (inspId: string, ref: string) => {
+  for (let i = 0; i < 120; i++) {
+    const f = (await j(`/api/inspections/${inspId}/state`)).body?.findings?.find((x: any) => x.ref === ref);
+    if (f?.baseline) return f;
+    await sleep(250);
+  }
+  return null;
+};
+ok((await j(`/api/inspections/${ID}/state`)).body.findings.every((f: any) => f.baseline === null), "inspection without a baseline → no comparison");
+const peel = await compared(MO, "MO-001");
+ok(peel?.baseline?.verdict === "new" && peel.baseline.basis === "checklist_pass" && peel.baseline.baselineRef === "MR-01", `case 1 (text-only baseline): ${peel?.baseline?.verdict} · basis ${peel?.baseline?.basis} ${peel?.baseline?.baselineRef} · ${peel?.baseline?.confidence}`);
+ok(peel?.baseline?.confidence !== "high", "text-only basis is never high confidence");
+const worse = await j(`/api/demo/${MO}/simulate/worse_tile`, { method: "POST" });
+ok(worse.body?.result?.[1]?.known === false, "\"looks bigger now\" on a move-in condition opens a finding instead of being skipped");
+const tileF = await compared(MO, worse.body?.result?.[1]?.ref);
+ok(tileF?.relatedKnownConditionId === "MI-001", "finding linked to move-in condition MI-001");
+ok(tileF?.baseline?.basis === "photo" && tileF.baseline.baselineRef === "MI-001" && tileF.baseline.verdict !== "new" && !!tileF.baseline.baselinePhotoSha256, `compared with the move-in photo: ${tileF?.baseline?.verdict} (${tileF?.baseline?.confidence}) — ${tileF?.baseline?.explanation?.slice(0, 70)}`);
+const scuff = await j(`/api/demo/${MO}/simulate/wall_scuff`, { method: "POST" });
+ok(/wide shot and a close-up/.test(scuff.body?.result?.[1]?.say ?? "") && scuff.body.result[1].baseline === "none", `case 2: worker prompted on the spot — "${scuff.body?.result?.[1]?.say}"`);
+const scuffF = await compared(MO, scuff.body?.result?.[1]?.ref);
+ok(scuffF?.baseline?.verdict === "no_baseline" && scuffF.baseline.basis === "none" && scuffF.baseline.confidence === "low", "case 2: no baseline record → no_baseline, never \"new\"");
+const moEvents = (await j(`/api/inspections/${MO}/state`)).body.events;
+ok(moEvents.filter((e: any) => e.event_type === "baseline_compared").length === 3, "baseline_compared events logged (no_baseline flagged needs_review)");
+ok(moEvents.some((e: any) => e.event_type === "baseline_compared" && e.payload.verdict === "no_baseline" && e.status === "needs_review"), "no_baseline event marked needs_review");
+const moRec = await j(`/api/inspections/${MO}/record`, { method: "POST" });
+ok(moRec.body?.ok, "move-out record started");
+let moHtml = "";
+for (let i = 0; i < 60 && !moHtml; i++) {
+  await sleep(250);
+  const r = (await j(`/api/inspections/${MO}/state`)).body.reports.find((x: any) => x.id === moRec.body.report.id);
+  if (r?.status === "completed") moHtml = await (await fetch(`${BASE}/media/${r.htmlKey}`)).text();
+}
+ok(moHtml.includes("NEW SINCE BASELINE") && moHtml.includes("NO BASELINE RECORD") && moHtml.includes("judgment call"), "record shows verdict, basis and the no-baseline warning");
+const UP = "tan-unpack";
+ok((await j(`/api/demo/reset?inspection=${UP}`, { method: "POST" })).body?.ok, "reset unpack");
+const sb = await j(`/api/demo/${UP}/simulate/sideboard_peel`, { method: "POST" });
+const sbF = await compared(UP, sb.body?.result?.[1]?.ref);
+ok(sbF?.baseline?.verdict === "new" && sbF.baseline.baselineRef === "LV-01", "movers: sideboard new vs pre-pack check LV-01");
+const lob = await j(`/api/demo/${UP}/simulate/lobby_scuff`, { method: "POST" });
+const lobF = await compared(UP, lob.body?.result?.[1]?.ref);
+ok(lobF?.baseline?.verdict === "no_baseline", "movers: wall scuff with no pre-pack record → no_baseline (not pinned on the sideboard check)");
+
+console.log("\nclient concerns + threads");
+ok((await j(`/api/demo/reset?inspection=${ID}`, { method: "POST" })).body?.ok, "reset apex inspection");
+const weijie = await login("apex-weijie");
+const clientHub = socket(`/ws/hub?token=${client}`, "");
+const opsHub2 = socket(`/ws/hub?role=ops&inspection=${ID}`);
+await Promise.all([clientHub.ready, opsHub2.ready]);
+const triaged = async (inspId: string, ref: string, cookie = session) => {
+  for (let i = 0; i < 80; i++) {
+    const c = (await j(`/api/inspections/${inspId}/state`, { cookie })).body?.concerns?.find((x: any) => x.ref === ref);
+    if (c && c.status !== "triaging") return c;
+    await sleep(200);
+  }
+  return null;
+};
+ok((await j(`/api/inspections/${ID}/concerns`, { json: { text: "Tap drips" }, cookie: aryan })).status === 403, "worker cannot raise a client concern (403)");
+const tapPhoto = fs.readFileSync("web/public/samples/quartz-gap.jpg");
+const cfd = new FormData();
+cfd.set("text", "The kitchen sink tap keeps dripping even when fully closed.");
+cfd.set("room", "kitchen");
+cfd.set("photo", new Blob([tapPhoto], { type: "image/jpeg" }), "tap.jpg");
+const raised = await j(`/api/inspections/${ID}/concerns`, { method: "POST", body: cfd, cookie: weijie });
+ok(raised.body?.ok && raised.body.concern.ref === "CC-001" && raised.body.concern.room === "Kitchen", `client raises CC-001 with photo (room normalised to ${raised.body?.concern?.room})`);
+ok(raised.body?.concern?.evidence?.[0]?.sha256 === (await sha256(tapPhoto)), "concern photo SHA-256 recorded at upload");
+const cc1 = await triaged(ID, "CC-001");
+ok(cc1?.triage?.kind === "new_issue" && !!cc1.triage.suggestedReply, `triage draft for Ops: ${cc1?.triage?.kind} (${cc1?.triage?.mode}) — "${cc1?.triage?.suggestedReply?.slice(0, 60)}…"`);
+ok(!/\$|SGD|cost/i.test(cc1?.triage?.suggestedReply ?? ""), "suggested reply mentions no costs");
+const asClient = (await j(`/api/inspections/${ID}/state`, { cookie: weijie })).body;
+ok(asClient.concerns.length === 1 && asClient.concerns[0].triage === null, "client state hides the AI triage draft");
+const tokState = (await j(`/api/t/${client}/state`)).body;
+ok(tokState.concerns[0]?.triage === null, "magic-link client state hides triage too");
+ok(!!(await opsHub2.waitFor((m) => m.type === "concern" && m.concern.triage)), "ops socket gets the triaged concern");
+await sleep(200);
+ok(clientHub.msgs.filter((m) => m.type === "concern").every((m) => m.concern.triage === null) && clientHub.msgs.some((m) => m.type === "concern"), "client socket gets concerns without triage");
+ok((await j(`/api/inspections/${ID}/concerns/${cc1.id}/respond`, { json: { text: "x" }, cookie: weijie })).status === 403, "client cannot respond as Ops (403)");
+const resp = await j(`/api/inspections/${ID}/concerns/${cc1.id}/respond`, { json: { text: cc1.triage.suggestedReply, aiDrafted: true }, cookie: await login("apex-ops") });
+ok(resp.body?.concern?.status === "responded" && resp.body.comment.aiDrafted && resp.body.comment.author.name === "Mei Ling Goh", "Ops sends the (AI-drafted) reply, attributed to Mei Ling Goh");
+const conv = await j(`/api/inspections/${ID}/concerns/${cc1.id}/convert`, { method: "POST", cookie: await login("apex-ops") });
+const convF = conv.body?.finding;
+ok(convF?.source === "client_concern" && conv.body.concern.linkedFindingRef === convF.ref, `converted to ${convF?.ref} (source client_concern)`);
+ok(convF?.evidence?.[0]?.sha256 === (await sha256(tapPhoto)) && convF.evidence[0].key === cc1.evidence[0].key, "finding carries the client's photo with the same SHA-256");
+ok((await j(`/api/inspections/${ID}/concerns/${cc1.id}/convert`, { method: "POST" })).status === 400, "converting twice → 400");
+let assessedConv = null;
+for (let i = 0; i < 60 && !assessedConv; i++) {
+  await sleep(250);
+  assessedConv = (await j(`/api/inspections/${ID}/state`)).body.findings.find((f: any) => f.id === convF?.id && f.status === "assessed");
+}
+ok(!!assessedConv, "converted finding assessed through the normal pipeline");
+const dup = await j(`/api/demo/${ID}/simulate/quartz_gap`, { method: "POST" });
+const gapRef = dup.body?.result?.[1]?.ref;
+await j(`/api/demo/${ID}/simulate/concern_gap`, { method: "POST" });
+const cc2 = await triaged(ID, "CC-002");
+ok(cc2?.triage?.kind === "duplicate" && cc2.triage.relatedFindingRef === gapRef, `client backsplash concern triaged as duplicate of ${cc2?.triage?.relatedFindingRef}`);
+const tc = await j(`/api/t/${client}/threads/${dup.body?.result?.[1]?.finding_id}/comments`, { json: { text: "I don't agree this is minor — the gap is wide." } });
+ok(tc.body?.comment?.threadType === "finding" && tc.body.comment.author.role === "client", "client disputes a finding in its thread (magic link)");
+ok((await j(`/api/t/${client}/threads/nope/comments`, { json: { text: "hi" } })).status === 404, "unknown thread → 404");
+ok(!!(await opsHub2.waitFor((m) => m.type === "comment" && m.comment.threadType === "finding")), "comment pushed to ops socket");
+const res2 = await j(`/api/inspections/${ID}/concerns/${cc2.id}/respond`, { json: { text: "Same as the logged item; we'll update you there.", resolve: true } });
+ok(res2.body?.concern?.status === "resolved", "Ops send & resolve");
+const ccEvents = (await j(`/api/inspections/${ID}/state`)).body.events.map((e: any) => e.event_type);
+ok(["concern_raised", "concern_triaged", "concern_responded", "concern_converted", "evidence_linked", "comment_added", "concern_resolved"].every((t) => ccEvents.includes(t)), "concern events in the audit trail");
+ok((await j(`/api/demo/reset?inspection=${MO}`, { method: "POST" })).body?.ok, "reset move-out");
+await j(`/api/demo/${MO}/simulate/concern_tile`, { method: "POST" });
+const cc3 = await triaged(MO, "CC-001");
+ok(cc3?.triage?.kind === "known_condition" && cc3.triage.relatedKnownConditionId === "MI-001", `tenant's "was there at move-in" → known condition ${cc3?.triage?.relatedKnownConditionId}`);
+const ccRec = await j(`/api/inspections/${ID}/record`, { method: "POST" });
+let ccHtml = "";
+for (let i = 0; i < 60 && !ccHtml; i++) {
+  await sleep(250);
+  const r = (await j(`/api/inspections/${ID}/state`)).body.reports.find((x: any) => x.id === ccRec.body?.report?.id);
+  if (r?.status === "completed") ccHtml = await (await fetch(`${BASE}/media/${r.htmlKey}`)).text();
+}
+ok(ccHtml.includes("CC-001") && ccHtml.includes("AI-drafted, sent by Ops") && /I don(&#39;|&#x27;|')t agree/.test(ccHtml), "record lists client concerns, replies and finding comments");
+clientHub.ws.close();
+opsHub2.ws.close();
+
+console.log("\nsign-off");
+const mi = (await j(`/api/inspections/arden-08-11-move-in/state`)).body;
+ok(mi.inspection.signoffs?.length === 2 && mi.inspection.status === "completed", "seeded move-in is already signed by agent + tenant");
+const soState = (await j(`/api/inspections/${ID}/state`)).body;
+ok(/does not waive/.test(soState.signoff?.statements?.client ?? "") && soState.signoff.required.join() === "worker,client", "client statement says signing doesn't waive open items; worker + client required");
+ok((await j(`/api/inspections/${ID}/signoff`, { json: {}, cookie: keyOps })).status === 403, "other org's ops cannot sign (403)");
+const signHub = socket(`/ws/hub?token=${client}`, "");
+await signHub.ready;
+const ws1 = await j(`/api/t/${worker}/signoff`, { json: { name: "Aryan Mehta", note: "All rooms walked." } });
+ok(ws1.body?.signoff?.party === "worker" && ws1.body.signoff.name === "Aryan Mehta" && ws1.body.signoff.via === "magic_link" && ws1.body.status !== "completed", "worker signs via magic link with typed name; not complete yet");
+ok(ws1.body?.signoff?.snapshot?.open === soState.signoff.current.open && ws1.body.signoff.snapshot.findings === soState.findings.length, `snapshot saved: ${ws1.body?.signoff?.snapshot?.findings} findings, ${ws1.body?.signoff?.snapshot?.open} open`);
+ok((await j(`/api/t/${worker}/signoff`, { json: {} })).body?.already_signed === true, "signing twice is idempotent");
+const cs = await j(`/api/inspections/${ID}/signoff`, { json: { note: "Subject to open items being fixed." }, cookie: weijie });
+ok(cs.body?.signoff?.party === "client" && cs.body.signoff.name === "Wei Jie & Priya" && cs.body.signoff.via === "session", "client signs with their session (name from account)");
+ok(cs.body?.status === "completed", "worker + client signed → inspection completed");
+ok(!!(await signHub.waitFor((m) => m.type === "signoff" && m.status === "completed")), "client socket gets the signoff update");
+const os = await j(`/api/inspections/${ID}/signoff`, { json: {}, cookie: await login("apex-ops") });
+ok(os.body?.signoff?.party === "ops" && os.body.signoffs.length === 3, "Ops countersigns");
+await j(`/api/demo/${ID}/simulate/laminate_peel`, { method: "POST" });
+const soEv = (await j(`/api/inspections/${ID}/state`)).body.events.map((e: any) => e.event_type);
+ok(soEv.filter((t: string) => t === "inspection_signed").length === 3 && soEv.includes("inspection_completed"), "inspection_signed ×3 + inspection_completed in the audit trail");
+const soRec = await j(`/api/inspections/${ID}/record`, { method: "POST" });
+let soHtml = "";
+for (let i = 0; i < 60 && !soHtml; i++) {
+  await sleep(250);
+  const r = (await j(`/api/inspections/${ID}/state`)).body.reports.find((x: any) => x.id === soRec.body?.report?.id);
+  if (r?.status === "completed") soHtml = await (await fetch(`${BASE}/media/${r.htmlKey}`)).text();
+}
+ok(soHtml.includes("Aryan Mehta") && soHtml.includes("does not waive") && soHtml.includes("At signing:"), "record shows signatures, statements and snapshots");
+ok(/added after this signature/.test(soHtml), "record flags a finding added after signing");
+signHub.ws.close();
+
 console.log("\nspa + misc");
 for (const p of ["/", "/login", "/ops", `/ops/${ID}`, "/jobs", "/me", `/walk/${worker}`, `/client/${client}`]) {
   const r = await fetch(BASE + p);

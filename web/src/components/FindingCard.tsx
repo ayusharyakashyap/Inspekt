@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Loader2, CheckCircle2, Video, AlertTriangle, Headphones, Sparkles, Fingerprint, Pencil } from "lucide-react";
-import type { Finding, Inspection, ResolutionDef } from "../lib/types";
+import { Loader2, CheckCircle2, Video, AlertTriangle, Headphones, Sparkles, Fingerprint, Pencil, History } from "lucide-react";
+import type { BaselineComparison, Comment, Finding, Inspection, ResolutionDef } from "../lib/types";
 import { api, categoryOf, mediaUrl, money, severityOf, shortHash, timeAgo } from "../lib/api";
 import { BBoxPhoto } from "./BBoxPhoto";
 import { SeverityBadge, cx } from "./ui";
+import { CommentThread } from "./Concerns";
 
 const TONE_STYLE: Record<ResolutionDef["tone"], string> = {
   go: "bg-emerald-600 text-white",
@@ -16,13 +17,18 @@ const SOURCE: Record<string, string> = {
   live_proactive_video: "Proactive video",
   quick_snap: "Quick Snap",
   simulation: "Simulation",
+  client_concern: "Client concern",
 };
 
 /**
  * One finding. `mode="ops"` shows resolution buttons (from the template) and the cost field (Ops-entered only).
  * Placeholder UI — the redesign should keep the data bindings, not the look.
  */
-export function FindingCard({ finding: f, inspection, mode }: { finding: Finding; inspection: Inspection; mode: "ops" | "client" }) {
+export function FindingCard({ finding: f, inspection, mode, comments, postComment }: {
+  finding: Finding; inspection: Inspection; mode: "ops" | "client";
+  /** Thread on this finding (clients can dispute; Ops replies). Omit to hide the thread. */
+  comments?: Comment[]; postComment?: (text: string) => Promise<unknown>;
+}) {
   const t = inspection.template;
   const category = categoryOf(inspection, f.category);
   const crews = category?.crews?.length ? category.crews : ["Site crew"];
@@ -128,6 +134,7 @@ export function FindingCard({ finding: f, inspection, mode }: { finding: Finding
                   <div className="truncate text-[13px] font-semibold text-slate-800">{category?.label ?? "—"}</div>
                 </div>
               </div>
+              {inspection.baselineInspectionId && <BaselinePanel b={f.baseline} />}
               <button onClick={() => setShowNote((s) => !s)} className="text-left font-mono text-[10.5px] text-slate-500 hover:text-slate-900">
                 {showNote ? "▾" : "▸"} Record note
               </button>
@@ -189,9 +196,56 @@ export function FindingCard({ finding: f, inspection, mode }: { finding: Finding
                 {flash && <div className="enter rounded-md bg-slate-900 px-2.5 py-1.5 font-mono text-[10.5px] text-amber-300">{flash}</div>}
               </>
             )}
+            {comments && (
+              <div className="border-t border-slate-100 pt-2">
+                <CommentThread comments={comments} post={postComment} compact placeholder={mode === "client" ? "Question or disagreement? Comment here…" : "Reply…"} />
+              </div>
+            )}
           </div>
         </div>
       </div>
     </article>
+  );
+}
+
+const VERDICT: Record<BaselineComparison["verdict"], { label: string; cls: string }> = {
+  new: { label: "New since baseline", cls: "border-red-200 bg-red-50 text-red-900" },
+  worsened: { label: "Worse than baseline", cls: "border-orange-200 bg-orange-50 text-orange-900" },
+  pre_existing: { label: "Pre-existing", cls: "border-sky-200 bg-sky-50 text-sky-900" },
+  no_baseline: { label: "No baseline record", cls: "border-amber-300 bg-amber-50 text-amber-900" },
+};
+const BASIS: Record<BaselineComparison["basis"], string> = {
+  photo: "baseline photo",
+  checklist_pass: "passing check, no photo",
+  text_note: "text note, no photo",
+  none: "nothing recorded",
+};
+
+/** What the baseline inspection shows for this item. Placeholder UI. */
+function BaselinePanel({ b }: { b: BaselineComparison | null }) {
+  if (!b)
+    return (
+      <div className="flex items-center gap-1.5 rounded-md border border-slate-200 px-2.5 py-1.5 font-mono text-[10.5px] text-slate-500">
+        <Loader2 className="h-3 w-3 animate-spin" /> Comparing with baseline…
+      </div>
+    );
+  const v = VERDICT[b.verdict];
+  return (
+    <div className={cx("rounded-md border px-2.5 py-2 text-[11.5px] leading-snug", v.cls)}>
+      <div className="flex items-start gap-2">
+        {b.baselinePhotoKey && <img src={mediaUrl(b.baselinePhotoKey)} title={`Baseline photo ${b.baselineRef} · sha256 ${b.baselinePhotoSha256}`} className="h-12 w-16 shrink-0 rounded object-cover" />}
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5 font-semibold">
+            <History className="h-3.5 w-3.5" /> {v.label}
+            <span className="font-mono text-[10px] font-normal opacity-70">
+              vs {b.baselineInspectionTitle} · {BASIS[b.basis]}{b.baselineRef ? ` ${b.baselineRef}` : ""} · {b.confidence}
+            </span>
+          </div>
+          <div className="mt-0.5">{b.explanation}</div>
+          {b.indicativeSigns && <div className="mt-0.5 italic opacity-80">Indicative only: {b.indicativeSigns}</div>}
+          {b.verdict === "no_baseline" && <div className="mt-0.5 font-semibold">No baseline: the decision on this item is a judgment call.</div>}
+        </div>
+      </div>
+    </div>
   );
 }
