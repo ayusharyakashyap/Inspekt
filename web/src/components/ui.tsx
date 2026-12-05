@@ -13,7 +13,7 @@ export function Logo({ dark = false, small = false }: { dark?: boolean; small?: 
         <circle cx="16" cy="16" r="3" fill="#EF4444" />
       </svg>
       <div className={cx("font-extrabold tracking-tight", small ? "text-base" : "text-lg", dark ? "text-white" : "text-slate-900")}>
-        Snag<span className="text-amber-500">Loop</span>
+        In<span className="text-amber-500">spekt</span>
       </div>
     </div>
   );

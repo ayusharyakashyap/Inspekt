@@ -22,7 +22,7 @@ async function initGcp(): Promise<Stores> {
     ignoreUndefinedProperties: true,
   });
   const storage = new Storage({ projectId: config.gcpProject || undefined });
-  const bucketName = config.gcsBucket || (config.gcpProject ? `snagloop-evidence-${config.gcpProject}` : "");
+  const bucketName = config.gcsBucket || (config.gcpProject ? `inspekt-evidence-${config.gcpProject}` : "");
   if (!bucketName) throw new Error("GCS_BUCKET not set");
   const bucket = storage.bucket(bucketName);
   // Probe both services with ADC so we fail fast and fall back cleanly.

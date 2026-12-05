@@ -44,7 +44,7 @@ function socket(path: string) {
   return { ws, msgs, ready, waitFor, send: (m: unknown) => ws.send(JSON.stringify(m)) };
 }
 
-console.log(`SnagLoop smoke test → ${BASE}\n`);
+console.log(`Inspekt smoke test → ${BASE}\n`);
 
 console.log("platform");
 const health = await j("/api/health");

@@ -9,7 +9,7 @@ RUN npm run build && npm prune --omit=dev
 
 # ---- runtime: pure JS deps only, no native compilation ----
 FROM --platform=linux/amd64 node:22-slim
-ENV NODE_ENV=production PORT=8080 DATA_DIR=/tmp/snagloop
+ENV NODE_ENV=production PORT=8080 DATA_DIR=/tmp/inspekt
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules

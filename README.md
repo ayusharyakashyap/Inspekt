@@ -1,4 +1,4 @@
-# SnagLoop
+# Inspekt
 
 **Hands-free BTO / condo / renovation defect walkthroughs and handover sign-off. Built on Gemini 4 Live, Gemini 4 Neon and Gemini Managed Agents, running on Cloud Run, Firestore and Cloud Storage in `asia-southeast1`.**
 
@@ -6,7 +6,7 @@
 
 Inspectors walk newly completed HDB BTO and condo units with both hands full: tapping rod, spirit level, masking tape. Today their defects end up in WhatsApp threads and a camera roll of 200 photos with no room context. Contractors push back with *"that's within tolerance"* or *"that was already waived"*, and someone types up the CONQUAS / DLP report at night.
 
-SnagLoop puts the inspector's voice and camera into a live Gemini session. Gemini decides what counts as a defect, checks it against the quote and the waivers, and captures evidence. The contractor's console assesses each defect with Gemini 4 Neon. When the contractor taps a decision, the inspector hears it in their earbuds about a second later.
+Inspekt puts the inspector's voice and camera into a live Gemini session. Gemini decides what counts as a defect, checks it against the quote and the waivers, and captures evidence. The contractor's console assesses each defect with Gemini 4 Neon. When the contractor taps a decision, the inspector hears it in their earbuds about a second later.
 
 ---
 
@@ -100,7 +100,7 @@ npm run smoke                 # 50+ check end-to-end test against a running serv
 gcloud auth login && ./deploy.sh <your-project-id>
 ```
 
-`deploy.sh` is idempotent. It enables Run, Firestore, Storage and Cloud Build. It creates the Firestore Native DB and `gs://snagloop-evidence-<project>` in `asia-southeast1`, grants the runtime service account `datastore.user` and bucket `objectAdmin` (ADC, no keys), and deploys with `STORAGE_MODE=gcp`. It reads `GEMINI_API_KEY` from your local `.env` and never commits it.
+`deploy.sh` is idempotent. It enables Run, Firestore, Storage and Cloud Build. It creates the Firestore Native DB and `gs://inspekt-evidence-<project>` in `asia-southeast1`, grants the runtime service account `datastore.user` and bucket `objectAdmin` (ADC, no keys), and deploys with `STORAGE_MODE=gcp`. It reads `GEMINI_API_KEY` from your local `.env` and never commits it.
 
 ## Pre-seeded unit
 
@@ -110,7 +110,7 @@ gcloud auth login && ./deploy.sh <your-project-id>
 
 ## 3-minute stage script
 
-**0:00 – The problem (20s).** *"Every BTO handover in Singapore looks like this: 200 photos, one WhatsApp group, and a contractor saying 'that's within tolerance.' SnagLoop turns the walkthrough into a closed loop you can run hands-free."* Show the Studio with three panes, latency pills and the Firestore + GCS badge.
+**0:00 – The problem (20s).** *"Every BTO handover in Singapore looks like this: 200 photos, one WhatsApp group, and a contractor saying 'that's within tolerance.' Inspekt turns the walkthrough into a closed loop you can run hands-free."* Show the Studio with three panes, latency pills and the Firestore + GCS badge.
 
 **0:20 – Hands-free voice (35s).** Pair the phone with the QR code and put in earbuds. *"Entering Kitchen."* The room pill turns amber. *"Soft-close hinges flush, sockets tested okay."* You hear "Logged." and the Kitchen bar moves on the homeowner pane. *"Dining pendant wire is capped."* You hear "Already noted on Waiver W-01, skipping." **Point out that Ops got no alarm.**
 
@@ -124,4 +124,4 @@ gcloud auth login && ./deploy.sh <your-project-id>
 
 ---
 
-MIT © 2026 SnagLoop contributors
+MIT © 2026 Inspekt contributors

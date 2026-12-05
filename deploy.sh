@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# One-command, idempotent GCP bootstrap + Cloud Run deploy for SnagLoop (asia-southeast1).
+# One-command, idempotent GCP bootstrap + Cloud Run deploy for Inspekt (asia-southeast1).
 # Usage: ./deploy.sh [PROJECT_ID]     (reads GEMINI_API_KEY etc. from ./.env — never committed)
 set -euo pipefail
 
 REGION="asia-southeast1"
-SERVICE="snagloop"
+SERVICE="inspekt"
 PROJECT_ID="${1:-${GOOGLE_CLOUD_PROJECT:-$(gcloud config get-value project 2>/dev/null)}}"
 [[ -z "${PROJECT_ID}" || "${PROJECT_ID}" == "your-gcp-project-id" ]] && { echo "✗ Set a project: ./deploy.sh my-project-id"; exit 1; }
 
@@ -12,7 +12,7 @@ PROJECT_ID="${1:-${GOOGLE_CLOUD_PROJECT:-$(gcloud config get-value project 2>/de
 if [[ -f .env ]]; then set -a; source <(grep -E '^(GEMINI_[A-Z_]+|FIRESTORE_DATABASE|MANAGED_AGENT_TIMEOUT_MS)=' .env); set +a; fi
 [[ -z "${GEMINI_API_KEY:-}" || "${GEMINI_API_KEY}" == "your_gemini_api_key_here" ]] && echo "⚠ GEMINI_API_KEY not set in .env — app will deploy in graceful-fallback mode."
 
-BUCKET="${GCS_BUCKET:-snagloop-evidence-${PROJECT_ID}}"
+BUCKET="${GCS_BUCKET:-inspekt-evidence-${PROJECT_ID}}"
 FIRESTORE_DATABASE="${FIRESTORE_DATABASE:-(default)}"
 echo "▶ project=${PROJECT_ID} region=${REGION} bucket=gs://${BUCKET} firestore=${FIRESTORE_DATABASE}"
 gcloud config set project "${PROJECT_ID}" >/dev/null
@@ -60,7 +60,7 @@ gcloud run deploy "${SERVICE}" \
 
 URL="$(gcloud run services describe "${SERVICE}" --region "${REGION}" --format='value(status.url)')"
 echo
-echo "✓ SnagLoop live: ${URL}"
+echo "✓ Inspekt live: ${URL}"
 echo "  Judge Studio : ${URL}/"
 echo "  Ops console  : ${URL}/ops"
 echo "  Smoke test   : BASE=${URL} npm run smoke"

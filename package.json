@@ -1,5 +1,5 @@
 {
-  "name": "snagloop",
+  "name": "inspekt",
   "version": "1.0.0",
   "description": "Hands-free BTO / condo / renovation defect walkthroughs on Gemini 4 Live + Gemini 4 Neon + Gemini Managed Agents, on Cloud Run + Firestore + GCS.",
   "license": "MIT",

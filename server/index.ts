@@ -265,7 +265,7 @@ app.get("*", (c) => {
 /* ------------------------------ server + ws -------------------------------- */
 
 const server = serve({ fetch: app.fetch, port: config.port, hostname: "0.0.0.0" }, (info) => {
-  console.log(`SnagLoop on http://0.0.0.0:${info.port} · storage=${stores.label} · gemini=${hasGemini() ? config.liveModel + " / " + config.opsModel : "OFF (fallbacks)"}`);
+  console.log(`Inspekt on http://0.0.0.0:${info.port} · storage=${stores.label} · gemini=${hasGemini() ? config.liveModel + " / " + config.opsModel : "OFF (fallbacks)"}`);
 });
 
 const wss = new WebSocketServer({ noServer: true });
