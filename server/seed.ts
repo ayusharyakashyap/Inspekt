@@ -8,7 +8,7 @@
  */
 import type {
   BBox, CategoryDef, Check, ChecklistItem, Finding, Inspection, InspectionTemplate, KnownCondition,
-  Org, Property, RoomDef, SeverityDef,
+  Org, Property, RoomDef, SeverityDef, User,
 } from "./types.js";
 
 const iso = (d: string) => new Date(d).toISOString();
@@ -27,6 +27,26 @@ export const PROPERTIES: Property[] = [
   { id: "lentor-hills-12-05", orgId: "keystone-realty", name: "Lentor Hills Residences, #12-05", address: "3-Bedroom new condo · developer handover", client: "Daniel & Mei Lin Ong" },
   { id: "arden-08-11", orgId: "keystone-realty", name: "The Arden, #08-11", address: "2-Bedroom condo rental · 2-year lease", client: "Sarah Koh (tenant)" },
   { id: "tan-family-bukit-timah", orgId: "swiftmove", name: "Tan family · Bukit Timah → Tampines", address: "From 12 Jalan Kembangan to Tampines Greenridges #05-30", client: "Mr & Mrs Tan" },
+];
+
+/* ================================== users ================================== */
+
+/** Demo accounts (one-click login on /login). Workers and clients see only inspections they're assigned to. */
+export const USERS: User[] = [
+  { id: "judge", name: "Demo Judge", title: "Sees every org · judge studio", role: "admin", orgId: null },
+
+  { id: "apex-ops", name: "Mei Ling Goh", title: "Project Ops Manager", role: "ops", orgId: "apex-studio" },
+  { id: "apex-aryan", name: "Aryan (Owner's Rep)", title: "Handover Inspector", role: "worker", orgId: "apex-studio" },
+  { id: "apex-weijie", name: "Wei Jie & Priya", title: "Homeowners · #14-22", role: "client", orgId: "apex-studio" },
+
+  { id: "keystone-ops", name: "Rachel Tan", title: "Agency Operations Lead", role: "ops", orgId: "keystone-realty" },
+  { id: "keystone-farah", name: "Farah (Keystone agent)", title: "Property Agent", role: "worker", orgId: "keystone-realty" },
+  { id: "keystone-ong", name: "Daniel & Mei Lin Ong", title: "Buyers · Lentor Hills #12-05", role: "client", orgId: "keystone-realty" },
+  { id: "keystone-sarah", name: "Sarah Koh", title: "Tenant · The Arden #08-11", role: "client", orgId: "keystone-realty" },
+
+  { id: "swift-ops", name: "Jason Lim", title: "Move Coordinator", role: "ops", orgId: "swiftmove" },
+  { id: "swift-kelvin", name: "Kelvin (SwiftMove crew lead)", title: "Crew Lead", role: "worker", orgId: "swiftmove" },
+  { id: "swift-tan", name: "Mr & Mrs Tan", title: "Customers · Bukit Timah → Tampines", role: "client", orgId: "swiftmove" },
 ];
 
 /* ============================ shared building blocks ============================ */
@@ -277,6 +297,7 @@ interface SeedInspection {
   contractValue?: number;
   baselineInspectionId?: string;
   tokens: { worker: string; client: string };
+  assigned: { workers: string[]; clients: string[] };
   waivers?: Omit<KnownCondition, "source">[];
 }
 
@@ -284,7 +305,7 @@ const SEED_INSPECTIONS: SeedInspection[] = [
   {
     id: "skyterrace-88b-14-22", propertyId: "skyterrace-88b-14-22", templateId: "apex-renovation-handover",
     title: "Renovation handover · #14-22", worker: "Aryan (Owner's Rep)", status: "in_progress", scheduledFor: NOW(),
-    contractValue: 68500, tokens: { worker: "aryan-88b1422", client: "weijie-priya-88b1422" },
+    contractValue: 68500, tokens: { worker: "aryan-88b1422", client: "weijie-priya-88b1422" }, assigned: { workers: ["apex-aryan"], clients: ["apex-weijie"] },
     waivers: [
       { id: "W-01", room: "Living & Dining", text: "Dining pendant light wire capped — owner's chandelier arriving Dec 12.", keywords: ["pendant", "light", "wire", "capped", "chandelier", "lighting point"], signedOff: "Nov 30" },
       { id: "W-02", room: "Master Bathroom", text: "Natural Carrara vanity veining variation signed off Nov 28.", keywords: ["carrara", "vanity", "vein", "veining", "marble"], signedOff: "Nov 28" },
@@ -294,27 +315,27 @@ const SEED_INSPECTIONS: SeedInspection[] = [
   {
     id: "lentor-12-05-pre-handover", propertyId: "lentor-hills-12-05", templateId: "keystone-pre-handover",
     title: "Pre-handover · Lentor Hills #12-05", worker: "Farah (Keystone agent)", status: "scheduled", scheduledFor: NOW(),
-    tokens: { worker: "farah-lentor1205", client: "ong-lentor1205" },
+    tokens: { worker: "farah-lentor1205", client: "ong-lentor1205" }, assigned: { workers: ["keystone-farah"], clients: ["keystone-ong"] },
   },
   {
     id: "arden-08-11-move-in", propertyId: "arden-08-11", templateId: "keystone-move-in",
     title: "Move-in · The Arden #08-11", worker: "Farah (Keystone agent)", status: "completed", scheduledFor: iso("2024-12-02T10:00:00+08:00"),
-    tokens: { worker: "farah-arden-in", client: "sarah-arden-in" },
+    tokens: { worker: "farah-arden-in", client: "sarah-arden-in" }, assigned: { workers: ["keystone-farah"], clients: ["keystone-sarah"] },
   },
   {
     id: "arden-08-11-move-out", propertyId: "arden-08-11", templateId: "keystone-move-out",
     title: "Move-out · The Arden #08-11", worker: "Farah (Keystone agent)", status: "scheduled", scheduledFor: NOW(),
-    baselineInspectionId: "arden-08-11-move-in", tokens: { worker: "farah-arden-out", client: "sarah-arden-out" },
+    baselineInspectionId: "arden-08-11-move-in", tokens: { worker: "farah-arden-out", client: "sarah-arden-out" }, assigned: { workers: ["keystone-farah"], clients: ["keystone-sarah"] },
   },
   {
     id: "tan-pre-pack", propertyId: "tan-family-bukit-timah", templateId: "swiftmove-pre-pack",
     title: "Pre-pack survey · Tan family", worker: "Kelvin (SwiftMove crew lead)", status: "completed", scheduledFor: iso("2026-12-03T09:00:00+08:00"),
-    tokens: { worker: "kelvin-tan-pack", client: "tan-pack" },
+    tokens: { worker: "kelvin-tan-pack", client: "tan-pack" }, assigned: { workers: ["swift-kelvin"], clients: ["swift-tan"] },
   },
   {
     id: "tan-unpack", propertyId: "tan-family-bukit-timah", templateId: "swiftmove-unpack",
     title: "Unpack check · Tan family", worker: "Kelvin (SwiftMove crew lead)", status: "scheduled", scheduledFor: NOW(),
-    baselineInspectionId: "tan-pre-pack", tokens: { worker: "kelvin-tan-unpack", client: "tan-unpack" },
+    baselineInspectionId: "tan-pre-pack", tokens: { worker: "kelvin-tan-unpack", client: "tan-unpack" }, assigned: { workers: ["swift-kelvin"], clients: ["swift-tan"] },
   },
 ];
 
@@ -408,6 +429,7 @@ export function buildInspection(id: string): Inspection {
     currency: org.currency,
     baselineInspectionId: s.baselineInspectionId ?? null,
     tokens: { ...s.tokens },
+    assigned: structuredClone(s.assigned),
     activeRoom: null,
     eventSeq: 0,
     findingSeq: 0,

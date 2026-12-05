@@ -6,19 +6,28 @@ import Studio from "./pages/Studio";
 import Walk from "./pages/Walk";
 import Ops from "./pages/Ops";
 import ClientPage from "./pages/Client";
+import Login from "./pages/Login";
+import MyInspections from "./pages/MyInspections";
+import { AuthProvider, RequireRole } from "./lib/auth";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
+      <AuthProvider>
       <Routes>
-        <Route path="/" element={<Studio />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/" element={<RequireRole roles={["admin"]}><Studio /></RequireRole>} />
+        <Route path="/ops" element={<RequireRole roles={["ops", "admin"]}><Ops /></RequireRole>} />
+        <Route path="/ops/:inspectionId" element={<RequireRole roles={["ops", "admin"]}><Ops /></RequireRole>} />
+        <Route path="/jobs" element={<RequireRole roles={["worker"]}><MyInspections /></RequireRole>} />
+        <Route path="/me" element={<RequireRole roles={["client"]}><MyInspections /></RequireRole>} />
+        {/* Magic links — no login needed, scoped to one inspection by token. */}
         <Route path="/walk/:token" element={<Walk />} />
-        <Route path="/ops" element={<Ops />} />
-        <Route path="/ops/:inspectionId" element={<Ops />} />
         <Route path="/client/:token" element={<ClientPage />} />
         <Route path="/unit/:token" element={<ClientPage />} />
         <Route path="*" element={<div className="grid h-dvh place-items-center font-mono text-sm text-slate-500">Not found — try / or /ops</div>} />
       </Routes>
+      </AuthProvider>
     </BrowserRouter>
   </StrictMode>,
 );

@@ -60,6 +60,8 @@ export type Telemetry = Partial<Record<"liveTool" | "vision" | "earbudSteering" 
 
 export interface InspectionState {
   role: "ops" | "worker" | "client";
+  /** Present when loaded with a session (not via a magic link). */
+  user?: User;
   inspection: Inspection;
   baseline: { id: string; title: string; scheduledFor: string; status: string } | null;
   findings: Finding[]; checks: Check[]; events: EventDoc[]; reports: Report[];
@@ -70,9 +72,18 @@ export interface InspectionSummary {
   id: string; orgId: string; type: InspectionType; title: string; status: Inspection["status"]; scheduledFor: string;
   property: Inspection["property"]; parties: Inspection["parties"]; templateName: string; vocabulary: Vocabulary;
   baselineInspectionId: string | null; activeRoom: string | null; totals: Progress["totals"]; liveWorker: boolean;
+  /** Only from /api/me/inspections: where this user should open it. */
+  link?: string;
 }
 export interface OrgSummary {
   id: string; name: string; kind: string; currency: string;
   templates: { id: string; type: InspectionType; name: string; description: string; version: number }[];
   inspections: InspectionSummary[];
 }
+
+/* --------------------------------- auth --------------------------------- */
+
+export type Role = "worker" | "ops" | "client" | "admin";
+export interface User { id: string; name: string; title: string; role: Role; orgId: string | null }
+export interface Me { user: User | null; org?: { id: string; name: string; kind: string } | null; home?: string; demoMode: boolean }
+export interface Personas { admin: User[]; orgs: { id: string; name: string; kind: string; users: User[] }[] }

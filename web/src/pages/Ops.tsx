@@ -7,6 +7,7 @@ import type { OrgSummary } from "../lib/types";
 import { FindingCard } from "../components/FindingCard";
 import { EventTicker } from "../components/EventTicker";
 import { GeminiBadge, Logo, Panel, Pill, StorageBadge, cx } from "../components/ui";
+import { UserMenu } from "../components/UserMenu";
 
 /** /ops → portfolio of every org's inspections; /ops/:inspectionId → live console for one inspection. */
 export default function Ops() {
@@ -25,6 +26,7 @@ function Portfolio() {
         <div className="mx-auto flex max-w-[1200px] items-center gap-3">
           <Logo />
           <div className="text-[13px] font-semibold text-slate-900">Ops · all inspections</div>
+          <div className="ml-auto"><UserMenu /></div>
         </div>
       </header>
       <main className="mx-auto max-w-[1200px] space-y-5 p-5">
@@ -109,6 +111,7 @@ function OpsInspection({ id }: { id: string }) {
               </Pill>
               <GeminiBadge p={state?.platform} />
               <StorageBadge p={state?.platform} />
+              <UserMenu />
             </div>
           </div>
         </header>

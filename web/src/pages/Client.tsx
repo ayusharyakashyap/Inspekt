@@ -6,6 +6,7 @@ import { api, isEmbed, mediaUrl, money, hhmmss } from "../lib/api";
 import type { Report } from "../lib/types";
 import { FindingCard } from "../components/FindingCard";
 import { GeminiBadge, Logo, Panel, Pill, StorageBadge, cx } from "../components/ui";
+import { UserMenu } from "../components/UserMenu";
 
 const STEP_ICON: Record<string, any> = { reasoning: Brain, sandbox: Terminal, math: Calculator, report: FileCheck2, fallback: CornerDownRight, info: Info };
 const MODE_LABEL: Record<string, string> = {
@@ -47,6 +48,7 @@ export default function ClientPage() {
             <div className="ml-auto flex flex-wrap gap-2">
               <GeminiBadge p={state.platform} />
               <StorageBadge p={state.platform} />
+              <UserMenu />
             </div>
           </div>
         </header>

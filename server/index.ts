@@ -12,13 +12,14 @@ import { ctx } from "./ctx.js";
 import { initStores } from "./store/index.js";
 import { hub, type HubRole } from "./hub.js";
 import { telemetry, timer } from "./telemetry.js";
-import { DEFAULT_INSPECTION_ID, DEMO_SCENARIOS, ORGS, PROPERTIES, TEMPLATES, SEED_FINDINGS, SEED_CHECKS, SEED_INSPECTION_IDS, buildInspection, seedFindingDoc } from "./seed.js";
+import { can, currentUser, homeFor, HttpError, makeSession, requireInspection, requireUser, scopeFor, sessionCookie, userFromCookieHeader } from "./auth.js";
+import { DEFAULT_INSPECTION_ID, DEMO_SCENARIOS, ORGS, PROPERTIES, TEMPLATES, USERS, SEED_FINDINGS, SEED_CHECKS, SEED_INSPECTION_IDS, buildInspection, seedFindingDoc } from "./seed.js";
 import * as engine from "./services/findingEngine.js";
 import { steering } from "./services/steering.js";
 import { LiveInspectorSession } from "./services/geminiLiveProxy.js";
 import { askInspection } from "./services/opsAssistant.js";
 import { startRecord } from "./services/managedAgentReport.js";
-import type { Inspection } from "./types.js";
+import type { Inspection, User } from "./types.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), fileURLToPath(import.meta.url).includes(`${path.sep}dist${path.sep}`) ? "../.." : "..");
 const WEB_DIST = path.join(ROOT, "dist/web");
@@ -69,10 +70,11 @@ async function seedInspection(id: string) {
 }
 
 async function ensureSeed() {
-  await ctx.data.putCatalog({ orgs: ORGS, properties: PROPERTIES, templates: TEMPLATES });
+  await ctx.data.putCatalog({ orgs: ORGS, properties: PROPERTIES, templates: TEMPLATES, users: USERS });
   for (const id of SEED_INSPECTION_IDS) {
     const existing = await ctx.data.getInspection(id);
-    if (existing) hub.registerInspection(existing.id, existing.orgId);
+    // Re-seed demo inspections written by an older schema (pre-assignments).
+    if (existing?.assigned) hub.registerInspection(existing.id, existing.orgId);
     else await seedInspection(id);
   }
 }
@@ -82,7 +84,7 @@ const app = new Hono();
 
 app.onError((err, c) => {
   console.error("[api]", c.req.method, c.req.path, err);
-  const status = err instanceof z.ZodError || /^unknown /.test(err.message) ? 400 : /not found/.test(err.message) ? 404 : 500;
+  const status = err instanceof HttpError ? err.status : err instanceof z.ZodError || /^unknown /.test(err.message) ? 400 : /not found/.test(err.message) ? 404 : 500;
   return c.json({ ok: false, error: err.message }, status);
 });
 
@@ -149,34 +151,94 @@ async function inspectionSummary(i: Inspection) {
 
 /* --------------------------------- API ------------------------------------ */
 
-app.get("/api/health", (c) => c.json({ ok: true, ...platform() }));
+app.get("/api/health", (c) => c.json({ ok: true, ...platform(), demoMode: config.demoMode }));
 
-/** Orgs with their templates and inspection summaries (portfolio / persona picker). */
+/* ---- auth ---- */
+
+const publicUser = (u: User) => ({ id: u.id, name: u.name, title: u.title, role: u.role, orgId: u.orgId });
+
+/** Demo accounts for the persona picker, grouped by org. */
+app.get("/api/auth/personas", async (c) => {
+  if (!config.demoMode) return c.json({ ok: false, error: "demo mode off" }, 404);
+  const [users, orgs] = await Promise.all([ctx.data.listUsers(), ctx.data.listOrgs()]);
+  return c.json({
+    admin: users.filter((u) => u.role === "admin").map(publicUser),
+    orgs: orgs.map((o) => ({ id: o.id, name: o.name, kind: o.kind, users: users.filter((u) => u.orgId === o.id).map(publicUser) })),
+  });
+});
+
+app.post("/api/auth/demo-login", async (c) => {
+  if (!config.demoMode) return c.json({ ok: false, error: "demo mode off" }, 404);
+  const { userId } = z.object({ userId: z.string().min(1).max(80) }).parse(await c.req.json());
+  const user = await ctx.data.getUser(userId);
+  if (!user) return c.json({ ok: false, error: "unknown user" }, 404);
+  sessionCookie(c, makeSession(user.id));
+  return c.json({ ok: true, user: publicUser(user), home: homeFor(user) });
+});
+
+app.post("/api/auth/logout", (c) => {
+  sessionCookie(c, null);
+  return c.json({ ok: true });
+});
+
+app.get("/api/auth/me", async (c) => {
+  const user = await currentUser(c);
+  if (!user) return c.json({ user: null, demoMode: config.demoMode });
+  const org = user.orgId ? (await ctx.data.listOrgs()).find((o) => o.id === user.orgId) ?? null : null;
+  return c.json({ user: publicUser(user), org, home: homeFor(user), demoMode: config.demoMode });
+});
+
+/** The signed-in user's inspections, each with the link they should open. */
+app.get("/api/me/inspections", async (c) => {
+  const user = await requireUser(c);
+  const all = await ctx.data.listInspections(user.role === "admin" ? undefined : user.orgId ?? undefined);
+  const mine = all.filter((i) => can(user, i, "read"));
+  return c.json({
+    inspections: await Promise.all(mine.map(async (i) => ({
+      ...(await inspectionSummary(i)),
+      link: user.role === "worker" ? `/walk/${i.tokens.worker}` : user.role === "client" ? `/client/${i.tokens.client}` : `/ops/${i.id}`,
+    }))),
+  });
+});
+
+/* ---- portfolio ---- */
+
+/** Orgs with their templates and inspection summaries — admin sees every org, everyone else only their own. */
 app.get("/api/orgs", async (c) => {
+  const user = await requireUser(c);
   const [orgs, templates, inspections] = await Promise.all([ctx.data.listOrgs(), ctx.data.listTemplates(), ctx.data.listInspections()]);
   return c.json({
-    orgs: await Promise.all(orgs.map(async (o) => ({
+    orgs: await Promise.all(orgs.filter((o) => user.role === "admin" || o.id === user.orgId).map(async (o) => ({
       ...o,
       templates: templates.filter((t) => t.orgId === o.id).map((t) => ({ id: t.id, type: t.type, name: t.name, description: t.description, version: t.version })),
-      inspections: await Promise.all(inspections.filter((i) => i.orgId === o.id).map(inspectionSummary)),
+      inspections: await Promise.all(inspections.filter((i) => i.orgId === o.id && can(user, i, "read")).map(inspectionSummary)),
     }))),
     platform: platform(),
   });
 });
 
 app.get("/api/orgs/:orgId/inspections", async (c) => {
-  const list = await ctx.data.listInspections(c.req.param("orgId"));
+  const user = await requireUser(c, ["ops", "admin"]);
+  const orgId = c.req.param("orgId");
+  if (user.role !== "admin" && user.orgId !== orgId) throw new HttpError(403, "not your org");
+  const list = await ctx.data.listInspections(orgId);
   return c.json({ inspections: await Promise.all(list.map(inspectionSummary)) });
 });
 
 app.get("/api/templates/:templateId", async (c) => {
+  const user = await requireUser(c);
   const t = (await ctx.data.listTemplates()).find((x) => x.id === c.req.param("templateId"));
-  return t ? c.json(t) : c.json({ ok: false, error: "template not found" }, 404);
+  if (!t || (user.role !== "admin" && t.orgId !== user.orgId)) return c.json({ ok: false, error: "template not found" }, 404);
+  return c.json(t);
 });
 
-/* ---- ops (open in the demo; scoped by auth in the next step) ---- */
+/* ---- inspections (session-scoped) ---- */
 
-app.get("/api/inspections/:id/state", async (c) => c.json({ role: "ops", ...(await inspectionState(c.req.param("id"), "ops")) }));
+app.get("/api/inspections/:id/state", async (c) => {
+  const { user, insp } = await requireInspection(c, c.req.param("id"), "read");
+  const scope = scopeFor(user);
+  return c.json({ role: scope, user: publicUser(user), ...(await inspectionState(insp.id, scope)) });
+});
 
 const DecisionBody = z.object({
   type: z.string().min(2).max(60),
@@ -186,38 +248,44 @@ const DecisionBody = z.object({
 });
 
 app.post("/api/inspections/:id/findings/:findingId/decision", async (c) => {
+  const { user, insp } = await requireInspection(c, c.req.param("id"), "decide");
   const body = DecisionBody.parse(await c.req.json());
-  const r = await engine.decide(c.req.param("id"), c.req.param("findingId"), body.type, body);
+  const r = await engine.decide(insp.id, c.req.param("findingId"), body.type, { ...body, by: `${user.name} (${insp.template.vocabulary.ops})` });
   return c.json({ ok: true, already_decided: r.already_decided, finding: r.finding, steer: r.steer });
 });
 
 const CostBody = z.object({ amount: z.number().nonnegative().max(10_000_000).nullable(), note: z.string().max(400).optional() });
 
 app.post("/api/inspections/:id/findings/:findingId/cost", async (c) => {
+  const { user, insp } = await requireInspection(c, c.req.param("id"), "decide");
   const body = CostBody.parse(await c.req.json());
-  const finding = await engine.setCost(c.req.param("id"), c.req.param("findingId"), body);
+  const finding = await engine.setCost(insp.id, c.req.param("findingId"), { ...body, by: user.name });
   return c.json({ ok: true, finding });
 });
 
 app.post("/api/inspections/:id/ask", async (c) => {
-  const id = c.req.param("id");
+  const { user, insp } = await requireInspection(c, c.req.param("id"), "decide");
+  const id = insp.id;
   const { question } = z.object({ question: z.string().min(2).max(500) }).parse(await c.req.json());
   const t = timer();
   const r = await askInspection(id, question);
   telemetry.record(id, "opsAssistant", t(), r.mode);
-  await engine.logEvent(id, "ops_query", "ops", null, { question, mode: r.mode, tools: r.calls.map((x) => x.name) }, "ok", Math.round(t()));
+  await engine.logEvent(id, "ops_query", user.name, null, { question, mode: r.mode, tools: r.calls.map((x) => x.name) }, "ok", Math.round(t()));
   return c.json({ ok: true, ...r });
 });
 
-app.post("/api/inspections/:id/record", async (c) => c.json({ ok: true, report: await startRecord(c.req.param("id"), "") }));
+app.post("/api/inspections/:id/record", async (c) => {
+  const { insp } = await requireInspection(c, c.req.param("id"), "record");
+  return c.json({ ok: true, report: await startRecord(insp.id, "") });
+});
 
 app.post("/api/inspections/:id/status", async (c) => {
+  const { user, insp } = await requireInspection(c, c.req.param("id"), "manage");
   const { status } = z.object({ status: z.enum(["scheduled", "in_progress", "completed"]) }).parse(await c.req.json());
-  const id = c.req.param("id");
-  const insp = await ctx.data.patchInspection(id, { status });
-  await engine.logEvent(id, `inspection_${status}`, "ops", null, {});
-  hub.broadcast(id, { type: "inspection_status", status });
-  return c.json({ ok: true, status: insp.status });
+  await ctx.data.patchInspection(insp.id, { status });
+  await engine.logEvent(insp.id, `inspection_${status}`, user.name, null, {});
+  hub.broadcast(insp.id, { type: "inspection_status", status });
+  return c.json({ ok: true, status });
 });
 
 /* ---- token links: worker (/walk/:token) and client (/client/:token) ---- */
@@ -259,10 +327,21 @@ app.post("/api/t/:token/record", async (c) => {
   return c.json({ ok: true, report: await startRecord(r.inspection.id, "") });
 });
 
-/* ---- demo helpers (judge studio) ---- */
+/* ---- demo helpers (judge studio) — admin, or ops of the inspection's org ---- */
+
+async function requireDemo(c: Parameters<typeof requireUser>[0], inspectionId?: string) {
+  if (!config.demoMode) throw new HttpError(404, "demo mode off");
+  const user = await requireUser(c, ["admin", "ops"]);
+  if (inspectionId && user.role === "ops") {
+    const insp = await ctx.data.getInspection(inspectionId);
+    if (!insp || insp.orgId !== user.orgId) throw new HttpError(403, "not your org");
+  }
+  return user;
+}
 
 app.get("/api/demo/info", async (c) => {
   const id = c.req.query("inspection") || DEFAULT_INSPECTION_ID;
+  await requireDemo(c, id);
   const insp = await engine.mustInspection(id);
   const base = baseUrl(c);
   return c.json({
@@ -274,6 +353,8 @@ app.get("/api/demo/info", async (c) => {
 
 app.post("/api/demo/reset", async (c) => {
   const id = c.req.query("inspection");
+  const user = await requireDemo(c, id);
+  if (!id && user.role !== "admin") throw new HttpError(403, "only admin can reset everything");
   const ids = id ? [id] : SEED_INSPECTION_IDS;
   for (const x of ids) {
     if (!SEED_INSPECTION_IDS.includes(x)) return c.json({ ok: false, error: "not a demo inspection" }, 404);
@@ -285,6 +366,7 @@ app.post("/api/demo/reset", async (c) => {
 
 app.post("/api/demo/:inspectionId/simulate/:scenario", async (c) => {
   const id = c.req.param("inspectionId");
+  await requireDemo(c, id);
   const s = (DEMO_SCENARIOS[id] ?? []).find((x) => x.id === c.req.param("scenario"));
   if (!s) return c.json({ ok: false, error: "unknown scenario" }, 404);
   const say = (role: "user" | "model", text: string) => hub.broadcast(id, { type: "sim_utterance", role, text });
@@ -363,10 +445,10 @@ const wss = new WebSocketServer({ noServer: true });
 server.on("upgrade", (req, socket, head) => {
   const url = new URL(req.url ?? "/", "http://x");
   if (url.pathname !== "/ws/hub" && url.pathname !== "/ws/live") return socket.destroy();
-  wss.handleUpgrade(req, socket, head, (ws) => void onSocket(ws, url));
+  wss.handleUpgrade(req, socket, head, (ws) => void onSocket(ws, url, req.headers.cookie));
 });
 
-async function onSocket(ws: WebSocket, url: URL) {
+async function onSocket(ws: WebSocket, url: URL, cookieHeader: string | undefined) {
   const token = url.searchParams.get("token");
   let inspectionId: string | null = url.searchParams.get("inspection");
   const orgId: string | null = url.searchParams.get("org");
@@ -376,10 +458,18 @@ async function onSocket(ws: WebSocket, url: URL) {
     if (!r) return ws.close(4403, "bad token");
     inspectionId = r.inspection.id;
     role = r.role;
-  } else if (role === "worker" || role === "client") {
-    return ws.close(4403, "token required");
-  } else if (!inspectionId && !orgId) {
-    inspectionId = DEFAULT_INSPECTION_ID;
+  } else {
+    // Session-based subscription (ops console, studio, or a signed-in worker/client).
+    const user = await userFromCookieHeader(cookieHeader);
+    if (!user) return ws.close(4401, "login required");
+    if (inspectionId) {
+      const insp = await ctx.data.getInspection(inspectionId);
+      if (!insp || !can(user, insp, "read")) return ws.close(4403, "forbidden");
+      role = scopeFor(user) === "ops" ? (role === "studio" ? "studio" : "ops") : (scopeFor(user) as HubRole);
+    } else if (orgId) {
+      if (user.role !== "admin" && (user.role !== "ops" || user.orgId !== orgId)) return ws.close(4403, "forbidden");
+      role = "ops";
+    } else return ws.close(4400, "inspection or org required");
   }
   if (inspectionId) await engine.mustInspection(inspectionId).catch(() => null);
 

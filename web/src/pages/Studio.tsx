@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import type { OrgSummary } from "../lib/types";
 import { EventTicker } from "../components/EventTicker";
 import { GeminiBadge, Logo, StorageBadge, cx } from "../components/ui";
+import { UserMenu } from "../components/UserMenu";
 
 interface Info {
   inspectionId: string; title: string; orgId: string; tokens: { worker: string; client: string };
@@ -78,6 +79,7 @@ export default function Studio() {
           <div className="mx-1 h-5 w-px bg-white/10" />
           <GeminiBadge p={state?.platform} dark />
           <StorageBadge p={state?.platform} dark />
+          <UserMenu dark />
           <span className={cx("h-2 w-2 rounded-full", connected ? "bg-emerald-400" : "bg-red-500")} title={connected ? "hub connected" : "reconnecting"} />
           <button onClick={() => setQr(true)} className="flex items-center gap-1.5 rounded-lg border border-white/15 px-2.5 py-1.5 text-[12px] font-semibold hover:bg-white/5">
             <QrCode className="h-4 w-4" /> Pair phone

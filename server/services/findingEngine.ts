@@ -268,12 +268,12 @@ export async function decide(inspectionId: string, findingId: string, type: stri
   const txMs = performance.now() - t0;
   telemetry.record(inspectionId, "decisionTx", txMs, ctx.data.kind);
   if (res.already_decided) {
-    await logEvent(inspectionId, "decision_duplicate_ignored", "ops", res.finding.room, { findingId, attempted: type, standing: res.finding.decision?.type }, "ok", Math.round(txMs));
+    await logEvent(inspectionId, "decision_duplicate_ignored", opts.by ?? "ops", res.finding.room, { findingId, attempted: type, standing: res.finding.decision?.type }, "ok", Math.round(txMs));
     return { ...res, steer: null };
   }
   const steer = steering.steerInspectorVoice(inspectionId, speakResolution(insp, type, res.finding, opts.crew), t0);
   const finding = await ctx.data.patchFinding(inspectionId, findingId, { decision: { ...decision, steeredVia: steer.via } });
-  await logEvent(inspectionId, "ops_decision", "ops", finding.room, { findingId, ref: finding.ref, decision: type, crew: opts.crew ?? null, note: opts.note ?? null, steeredVia: steer.via, override: !!opts.override }, "ok", Math.round(txMs));
+  await logEvent(inspectionId, "ops_decision", opts.by ?? "ops", finding.room, { findingId, ref: finding.ref, decision: type, crew: opts.crew ?? null, note: opts.note ?? null, steeredVia: steer.via, override: !!opts.override }, "ok", Math.round(txMs));
   if (res0.requestsCapture) requestCapture(inspectionId, findingId, `${insp.template.vocabulary.ops} requested a close-up`);
   hub.broadcast(inspectionId, { type: "finding", finding });
   return { finding, already_decided: false, steer };
@@ -284,7 +284,7 @@ export async function setCost(inspectionId: string, findingId: string, args: { a
   const insp = await mustInspection(inspectionId);
   const cost: CostEntry | null = args.amount == null ? null : { amount: args.amount, currency: insp.currency, note: args.note, by: args.by ?? insp.template.vocabulary.ops, at: now() };
   const finding = await ctx.data.patchFinding(inspectionId, findingId, { cost });
-  await logEvent(inspectionId, "cost_set", "ops", finding.room, { findingId, ref: finding.ref, amount: cost?.amount ?? null, currency: insp.currency, note: args.note ?? null });
+  await logEvent(inspectionId, "cost_set", args.by ?? "ops", finding.room, { findingId, ref: finding.ref, amount: cost?.amount ?? null, currency: insp.currency, note: args.note ?? null });
   hub.broadcast(inspectionId, { type: "finding", finding });
   return finding;
 }

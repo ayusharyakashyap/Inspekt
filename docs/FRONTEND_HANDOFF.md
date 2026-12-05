@@ -37,22 +37,39 @@ Helpers in `web/src/lib/api.ts`: `severityOf(insp, id)`, `categoryOf(insp, id)`,
 
 ## 2. Routes (pages)
 
-| Route | Who | Was |
+| Route | Who can open it | Was |
 |---|---|---|
-| `/` | Judge studio. Inspection picker plus 3 panes. `?inspection=<id>` | same, fixed to one unit |
-| `/ops` | **New.** Portfolio of all orgs and inspections | single unit |
-| `/ops/:inspectionId` | Ops console for one inspection | `/ops` |
-| `/walk/:token` | Field worker (any role: inspector, agent, crew lead) | same |
-| `/client/:token` | Client portal (homeowner, tenant, buyer, moving customer) | `/unit/:token` (kept as alias) |
+| `/login` | **New.** Anyone. One-click demo personas | — |
+| `/` | `admin` (Demo Judge). Studio: inspection picker plus 3 panes. `?inspection=<id>` | open, one unit |
+| `/ops` | `ops`, `admin`. Portfolio (own org only for ops) | single unit |
+| `/ops/:inspectionId` | `ops` of that org, `admin` | `/ops` |
+| `/jobs` | **New.** `worker`: their assigned inspections → `/walk/:token` | — |
+| `/me` | **New.** `client`: their inspections → `/client/:token` | — |
+| `/walk/:token` | Magic link, no login. Field worker | same |
+| `/client/:token` | Magic link, no login. Client portal | `/unit/:token` (kept as alias) |
+
+Guarded routes use `<RequireRole roles={[...]}>` (`web/src/lib/auth.tsx`): anonymous users go to `/login?next=…`, and users with the wrong role go to their own home. `useAuth()` gives `{me, login, logout}`. `<UserMenu />` is the name chip plus logout.
+
+## 2b. Auth
+
+- Session = HttpOnly cookie `inspekt_session` (HMAC-signed, 7 days). The SPA never handles tokens; `fetch` and WebSockets send the cookie automatically on the same origin.
+- Roles: `admin` (judge, all orgs) · `ops` (own org; decide, set costs, ask, generate records) · `worker` (assigned inspections; read + capture evidence) · `client` (assigned inspections; read + generate record).
+- `GET /api/auth/personas` → `{admin: User[], orgs: [{id, name, kind, users: User[]}]}`
+- `POST /api/auth/demo-login {userId}` → `{user, home}` and sets the cookie
+- `POST /api/auth/logout`
+- `GET /api/auth/me` → `{user | null, org, home, demoMode}`
+- `GET /api/me/inspections` → summaries with a `link` for this user (`/walk/…`, `/client/…` or `/ops/…`)
+- Errors: `401` = not logged in, `403` = wrong role or org. Session-based sockets close with `4401` or `4403`.
+- Decisions, costs and ops queries are attributed to the signed-in user in `decision.by`, `cost.by` and the event `actor`.
 
 ## 3. REST API
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/orgs` | Orgs, each with `templates[]` and `inspections[]` (summary + `totals`). Use it for the portfolio and persona pickers |
-| GET | `/api/orgs/:orgId/inspections` | Same summaries for one org |
-| GET | `/api/templates/:templateId` | Full template |
-| GET | `/api/inspections/:id/state` | Ops view: `{role, inspection, baseline, findings, checks, events, reports, progress, telemetry, platform}` |
+| GET | `/api/orgs` | Login required. Orgs (admin: all; others: own), each with `templates[]` and the `inspections[]` the user may read |
+| GET | `/api/orgs/:orgId/inspections` | ops/admin. Same summaries for one org |
+| GET | `/api/templates/:templateId` | Login required. Full template |
+| GET | `/api/inspections/:id/state` | Login + access. `{role, user, inspection, baseline, findings, checks, events, reports, progress, telemetry, platform}`. `role` is the scope (`ops` / `worker` / `client`) |
 | POST | `/api/inspections/:id/findings/:fid/decision` | `{type: resolutionId, crew?, note?, override?}`. 400 if the id isn't in the template |
 | POST | `/api/inspections/:id/findings/:fid/cost` | **New.** `{amount: number \| null, note?}` |
 | POST | `/api/inspections/:id/ask` | `{question}` → `{answer, mode, calls[]}` |
@@ -62,7 +79,7 @@ Helpers in `web/src/lib/api.ts`: `severityOf(insp, id)`, `categoryOf(insp, id)`,
 | POST | `/api/t/:token/findings/:fid/evidence` | multipart `photo`, `clip` (was `/snags/:id/evidence`) |
 | POST | `/api/t/:token/quick-snap` | unchanged shape. Response: `known` / `known_condition_id` instead of `waived` / `waiver_id`; `finding` instead of `snag` |
 | POST | `/api/t/:token/record` | was `/handover` |
-| GET | `/api/demo/info?inspection=<id>` | `{tokens: {worker, client}, scenarios[], urls: {walk, ops, client}}` |
+| GET | `/api/demo/info?inspection=<id>` | `{tokens: {worker, client}, scenarios[], urls: {walk, ops, client}}`. All `/api/demo/*` need admin, or ops of that org |
 | POST | `/api/demo/reset?inspection=<id>` | omit `inspection` to reset all |
 | POST | `/api/demo/:inspectionId/simulate/:scenarioId` | scenario ids come from `/api/demo/info` |
 
@@ -73,9 +90,9 @@ Removed: `/api/ops/state`, `/api/ops/ask`, `/api/ops/snags/...`, `/api/t/:token/
 ## 4. WebSocket `/ws/hub`
 
 Subscribe with **one** of:
-- `?token=<worker|client token>`
-- `?role=ops&inspection=<id>` (also `role=studio`)
-- `?role=ops&org=<orgId>`: **new**, receives events for every inspection of the org
+- `?token=<worker|client token>` (magic link, no login)
+- `?role=ops&inspection=<id>` (also `role=studio`): needs a session with read access
+- `?role=ops&org=<orgId>`: **new**, receives events for every inspection of the org (ops of that org, or admin)
 
 Every message now carries `inspectionId`.
 
@@ -97,7 +114,6 @@ Telemetry metric `neonVision` was renamed to `vision`.
 
 ## 6. Coming next on the backend (so the UI can leave room)
 
-- **Auth / personas:** login as worker, ops or client per org. Routes stay the same and gain a session.
 - **Baseline comparison:** findings in move-out and unpack get a `baseline` verdict (`new` / `pre_existing` / `worsened`) with a side-by-side photo of the earlier evidence.
 - **Client concerns:** the client raises an issue with a photo after move-in, Gemini sorts it, and ops replies. Comment threads on each finding.
 - **Sign-off:** worker and client sign the inspection; shown on the record.

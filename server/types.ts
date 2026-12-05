@@ -11,7 +11,19 @@
  * Nothing in the code knows about BTOs, movers or tenancies — that all lives in template data (server/seed.ts).
  */
 
-export type Role = "worker" | "ops" | "client";
+/** worker = on-site (inspector, agent, crew lead) · ops = the company's back office · client = homeowner / tenant / customer · admin = demo judge (all orgs). */
+export type Role = "worker" | "ops" | "client" | "admin";
+
+export interface User {
+  id: string;
+  name: string;
+  /** Short job title shown on the persona picker, e.g. "Move Coordinator". */
+  title: string;
+  role: Role;
+  /** null only for admin. */
+  orgId: string | null;
+  email?: string;
+}
 
 export type InspectionType =
   | "renovation_handover"
@@ -156,7 +168,10 @@ export interface Inspection {
   contractValue: number | null;
   currency: string;
   baselineInspectionId: string | null;
+  /** Magic-link tokens (/walk/:token, /client/:token) — work without login, scoped to this inspection. */
   tokens: { worker: string; client: string };
+  /** Users assigned to this inspection. Ops users see every inspection of their org. */
+  assigned: { workers: string[]; clients: string[] };
   activeRoom: string | null;
   eventSeq: number;
   findingSeq: number;

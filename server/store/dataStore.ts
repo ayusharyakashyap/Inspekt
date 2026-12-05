@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Firestore } from "@google-cloud/firestore";
-import type { Org, Property, InspectionTemplate, Inspection, Finding, Check, EventDoc, Report, Decision } from "../types.js";
+import type { Org, Property, InspectionTemplate, Inspection, Finding, Check, EventDoc, Report, Decision, User } from "../types.js";
 import { config } from "../config.js";
 
 export interface DecideResult {
@@ -16,6 +16,7 @@ export interface Catalog {
   orgs: Org[];
   properties: Property[];
   templates: InspectionTemplate[];
+  users: User[];
 }
 
 export interface DataStore {
@@ -24,6 +25,8 @@ export interface DataStore {
   listOrgs(): Promise<Org[]>;
   listProperties(orgId?: string): Promise<Property[]>;
   listTemplates(orgId?: string): Promise<InspectionTemplate[]>;
+  listUsers(): Promise<User[]>;
+  getUser(id: string): Promise<User | null>;
   putCatalog(c: Catalog): Promise<void>;
   /* inspections */
   listInspections(orgId?: string): Promise<Inspection[]>;
@@ -61,6 +64,7 @@ interface LocalShape {
   orgs: Record<string, Org>;
   properties: Record<string, Property>;
   templates: Record<string, InspectionTemplate>;
+  users: Record<string, User>;
   inspections: Record<string, Inspection>;
   findings: Record<string, Record<string, Finding>>;
   checks: Record<string, Check[]>;
@@ -77,7 +81,7 @@ class Mutex {
   }
 }
 
-const empty = (): LocalShape => ({ orgs: {}, properties: {}, templates: {}, inspections: {}, findings: {}, checks: {}, events: {}, reports: {} });
+const empty = (): LocalShape => ({ orgs: {}, properties: {}, templates: {}, users: {}, inspections: {}, findings: {}, checks: {}, events: {}, reports: {} });
 
 export class LocalStore implements DataStore {
   readonly kind = "local" as const;
@@ -126,8 +130,15 @@ export class LocalStore implements DataStore {
   async listTemplates(orgId?: string) {
     return this.clone(Object.values(this.db.templates).filter((t) => !orgId || t.orgId === orgId));
   }
+  async listUsers() {
+    return this.clone(Object.values(this.db.users));
+  }
+  async getUser(id: string) {
+    return this.db.users[id] ? this.clone(this.db.users[id]) : null;
+  }
   putCatalog(c: Catalog) {
     return this.lock.run(() => {
+      for (const u of c.users) this.db.users[u.id] = this.clone(u);
       for (const o of c.orgs) this.db.orgs[o.id] = this.clone(o);
       for (const p of c.properties) this.db.properties[p.id] = this.clone(p);
       for (const t of c.templates) this.db.templates[t.id] = this.clone(t);
@@ -282,8 +293,16 @@ export class FirestoreStore implements DataStore {
     const c = this.fs.collection("templates");
     return (await (orgId ? c.where("orgId", "==", orgId) : c).get()).docs.map((d) => d.data() as InspectionTemplate);
   }
+  async listUsers() {
+    return (await this.fs.collection("users").get()).docs.map((d) => d.data() as User);
+  }
+  async getUser(id: string) {
+    const d = await this.fs.collection("users").doc(id).get();
+    return d.exists ? (d.data() as User) : null;
+  }
   async putCatalog(c: Catalog) {
     const b = this.fs.batch();
+    for (const u of c.users) b.set(this.fs.collection("users").doc(u.id), u);
     for (const o of c.orgs) b.set(this.fs.collection("orgs").doc(o.id), o);
     for (const p of c.properties) b.set(this.fs.collection("properties").doc(p.id), p);
     for (const t of c.templates) b.set(this.fs.collection("templates").doc(t.id), t);

@@ -16,19 +16,27 @@ const ok = (cond: unknown, msg: string) => {
   console.log(`${cond ? "  ✓" : "  ✗"} ${msg}`);
   if (!cond) failures++;
 };
-const j = async (path: string, init?: RequestInit & { json?: unknown }) => {
+/** Default session cookie for requests/sockets (set to the demo judge after login). Override per call with `cookie`. */
+let session = "";
+const j = async (path: string, init?: RequestInit & { json?: unknown; cookie?: string }) => {
+  const cookie = init?.cookie ?? session;
   const res = await fetch(BASE + path, {
     ...init,
     method: init?.method ?? (init?.json ? "POST" : "GET"),
-    headers: init?.json ? { "content-type": "application/json" } : undefined,
+    headers: { ...(init?.json ? { "content-type": "application/json" } : {}), ...(cookie ? { cookie } : {}) },
     body: init?.json ? JSON.stringify(init.json) : init?.body,
   });
   return { status: res.status, body: (await res.json().catch(() => null)) as any };
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function socket(path: string) {
-  const ws = new WebSocket(WS + path);
+async function login(userId: string) {
+  const res = await fetch(`${BASE}/api/auth/demo-login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId }) });
+  return (res.headers.get("set-cookie") ?? "").split(";")[0];
+}
+
+function socket(path: string, cookie = session) {
+  const ws = new WebSocket(WS + path, cookie ? { headers: { cookie } } : undefined);
   const msgs: any[] = [];
   ws.on("message", (d) => msgs.push(JSON.parse(d.toString())));
   const ready = new Promise<void>((res, rej) => (ws.once("open", () => res()), ws.once("error", rej)));
@@ -52,6 +60,31 @@ const sha256 = async (b: Buffer) => Buffer.from(await crypto.subtle.digest("SHA-
 console.log("platform");
 const health = await j("/api/health");
 ok(health.status === 200 && health.body.ok, `health · storage=${health.body?.storage} · gemini=${health.body?.gemini}`);
+
+console.log("\nauth + roles");
+ok((await j(`/api/inspections/${ID}/state`)).status === 401, "anonymous ops API → 401");
+const personas = (await j("/api/auth/personas")).body;
+ok(personas?.admin?.length === 1 && personas.orgs.every((o: any) => o.users.some((u: any) => u.role === "ops") && o.users.some((u: any) => u.role === "worker") && o.users.some((u: any) => u.role === "client")), "personas: judge + ops/worker/client per org");
+session = await login("judge");
+ok(session.startsWith("inspekt_session="), "judge login sets HttpOnly session cookie");
+ok((await j("/api/auth/me")).body?.user?.role === "admin", "/api/auth/me → admin");
+const tampered = session.slice(0, -3) + "xyz";
+ok((await j("/api/auth/me", { cookie: tampered })).body?.user === null, "tampered cookie rejected");
+const keyOps = await login("keystone-ops");
+ok((await j(`/api/inspections/${ID}/state`, { cookie: keyOps })).status === 403, "Keystone ops cannot read an Apex inspection (403)");
+const keyOrgs = (await j("/api/orgs", { cookie: keyOps })).body?.orgs ?? [];
+ok(keyOrgs.length === 1 && keyOrgs[0].id === "keystone-realty" && keyOrgs[0].inspections.length === 3, "Keystone ops portfolio = own org only (3 inspections)");
+const aryan = await login("apex-aryan");
+const aryanState = await j(`/api/inspections/${ID}/state`, { cookie: aryan });
+ok(aryanState.body?.role === "worker" && !aryanState.body.inspection.tokens, "assigned worker reads state with worker scope (no tokens)");
+const mine = (await j("/api/me/inspections", { cookie: aryan })).body?.inspections ?? [];
+ok(mine.length === 1 && mine[0].link?.startsWith("/walk/"), "worker /api/me/inspections → own job with /walk link");
+const sarah = await login("keystone-sarah");
+const sarahList = (await j("/api/me/inspections", { cookie: sarah })).body?.inspections ?? [];
+ok(sarahList.length === 2 && sarahList.every((i: any) => i.link?.startsWith("/client/")), "tenant sees move-in + move-out only, via /client links");
+ok((await j(`/api/inspections/${ID}/state`, { cookie: sarah })).status === 403, "tenant cannot read another org's inspection");
+const anonWs = new WebSocket(`${WS}/ws/hub?role=ops&inspection=${ID}`);
+ok(await new Promise((r) => anonWs.on("close", (code) => r(code === 4401))), "anonymous ops socket rejected (4401)");
 ok((await j(`/api/demo/reset?inspection=${ID}`, { method: "POST" })).body?.ok, "demo reset");
 const orgs = (await j("/api/orgs")).body?.orgs ?? [];
 ok(orgs.length === 3 && orgs.flatMap((o: any) => o.templates).length === 6, `3 orgs · ${orgs.flatMap((o: any) => o.templates).length} templates`);
@@ -124,8 +157,12 @@ const cost = await j(`/api/inspections/${ID}/findings/${findingId}/cost`, { json
 ok(cost.body?.finding?.cost?.amount === 380, "ops sets cost");
 const d0 = await j(`/api/inspections/${ID}/findings/${findingId}/decision`, { json: { type: "TENANT_LIABLE" } });
 ok(d0.status === 400, "resolution not in template rejected (400)");
-const d1 = await j(`/api/inspections/${ID}/findings/${findingId}/decision`, { json: { type: "FIX_ON_SITE", crew: "Tiler Ah Kow at #14-20 · 10m" } });
+ok((await j(`/api/inspections/${ID}/findings/${findingId}/decision`, { json: { type: "FIX_ON_SITE" }, cookie: aryan })).status === 403, "worker cannot decide (403)");
+ok((await j(`/api/inspections/${ID}/findings/${findingId}/cost`, { json: { amount: 1 }, cookie: await login("apex-weijie") })).status === 403, "client cannot set cost (403)");
+const apexOps = await login("apex-ops");
+const d1 = await j(`/api/inspections/${ID}/findings/${findingId}/decision`, { json: { type: "FIX_ON_SITE", crew: "Tiler Ah Kow at #14-20 · 10m" }, cookie: apexOps });
 ok(d1.body?.ok && !d1.body.already_decided, `decision committed · steer via ${d1.body?.steer?.via}`);
+ok(/Mei Ling Goh/.test(d1.body?.finding?.decision?.by ?? ""), `decision attributed to the signed-in user: ${d1.body?.finding?.decision?.by}`);
 const steer = await walkHub.waitFor((m) => m.type === "steer", 5000);
 ok(!!steer && /fix on-site/i.test(steer.text), `worker receives steer: "${steer?.text}"`);
 walkHub.send({ type: "steer_ack", id: steer?.id, kind: "heard" });
@@ -170,6 +207,7 @@ ok(html.ok && htmlText.includes("SN-001") && htmlText.includes(photoEv?.sha256),
 console.log("\naudit trail");
 const st = await j(`/api/inspections/${ID}/state`);
 const types = new Set(st.body.events.map((e: any) => e.event_type));
+ok(st.body.events.some((e: any) => e.event_type === "ops_decision" && e.actor.includes("Mei Ling Goh")), "audit event actor = signed-in ops user");
 for (const t of ["room_entered", "check_passed", "known_condition_acknowledged", "finding_opened", "evidence_uploaded", "finding_assessed", "cost_set", "ops_decision", "decision_duplicate_ignored", "record_generated"]) ok(types.has(t), `event ${t}`);
 const seqs = st.body.events.map((e: any) => e.seq);
 ok(seqs.every((s: number, i: number) => i === 0 || s === seqs[i - 1] + 1), "event seq strictly monotonic");
@@ -185,7 +223,7 @@ const moState = (await j(`/api/inspections/${MO}/state`)).body;
 ok(moState.baseline?.id === "arden-08-11-move-in" && moState.inspection.template.resolutions.some((r: any) => r.id === "TENANT_LIABLE"), "move-out links baseline + tenancy resolutions");
 
 console.log("\nspa + misc");
-for (const p of ["/", "/ops", `/ops/${ID}`, `/walk/${worker}`, `/client/${client}`]) {
+for (const p of ["/", "/login", "/ops", `/ops/${ID}`, "/jobs", "/me", `/walk/${worker}`, `/client/${client}`]) {
   const r = await fetch(BASE + p);
   ok(r.ok && (await r.text()).includes('<div id="root">'), `GET ${p}`);
 }

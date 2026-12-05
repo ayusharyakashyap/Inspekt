@@ -17,6 +17,9 @@ export const config = {
   gcsBucket: isPlaceholder(env("GCS_BUCKET")) ? "" : env("GCS_BUCKET"),
   onCloudRun: !!process.env.K_SERVICE,
   publicBaseUrl: env("PUBLIC_BASE_URL"),
+  sessionSecret: env("SESSION_SECRET"),
+  /** Shows the persona picker + /api/demo/* (judge studio, simulations, reset). */
+  demoMode: env("DEMO_MODE", "true") !== "false",
   region: "asia-southeast1",
   dataDir: env("DATA_DIR", "./data"),
 };
