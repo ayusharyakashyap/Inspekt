@@ -9,7 +9,14 @@ PROJECT_ID="${1:-${GOOGLE_CLOUD_PROJECT:-$(gcloud config get-value project 2>/de
 [[ -z "${PROJECT_ID}" || "${PROJECT_ID}" == "your-gcp-project-id" ]] && { echo "✗ Set a project: ./deploy.sh my-project-id"; exit 1; }
 
 # Load .env (only the keys we need), without echoing secrets.
-if [[ -f .env ]]; then set -a; source <(grep -E '^(GEMINI_[A-Z_]+|FIRESTORE_DATABASE|SESSION_SECRET|DEMO_MODE)=' .env); set +a; fi
+# Read line by line: `source <(...)` silently loads nothing on macOS's bash 3.2. Shell env vars take precedence.
+if [[ -f .env ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    key="${line%%=*}"; val="${line#*=}"; val="${val%$'\r'}"
+    val="${val#\"}"; val="${val%\"}"; val="${val#\'}"; val="${val%\'}"
+    if [[ -z "${!key:-}" ]]; then export "${key}=${val}"; fi
+  done < <(grep -E '^(GEMINI_[A-Z_]+|FIRESTORE_DATABASE|SESSION_SECRET|DEMO_MODE)=' .env)
+fi
 [[ -z "${GEMINI_API_KEY:-}" || "${GEMINI_API_KEY}" == "your_gemini_api_key_here" ]] && echo "⚠ GEMINI_API_KEY not set in .env — app will deploy in graceful-fallback mode."
 
 BUCKET="${GCS_BUCKET:-inspekt-evidence-${PROJECT_ID}}"
