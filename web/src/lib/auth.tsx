@@ -47,7 +47,7 @@ export const useAuth = () => {
 export function RequireRole({ roles, children }: { roles: Role[]; children: ReactNode }) {
   const { me, loading } = useAuth();
   const loc = useLocation();
-  if (loading) return <div className="grid h-dvh place-items-center font-mono text-sm text-slate-400">Loading…</div>;
+  if (loading) return <div className="grid h-dvh place-items-center bg-canvas text-sm text-ink-2">Loading…</div>;
   if (!me?.user) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
   if (!roles.includes(me.user.role)) return <Navigate to={me.home ?? "/login"} replace />;
   return <>{children}</>;

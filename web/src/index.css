@@ -1,16 +1,42 @@
 @import "tailwindcss";
 
+/*
+ * Inspekt design tokens.
+ * Light "paper" surfaces for Ops / Client / Studio; a dark field surface for the on-site Walk app.
+ * Accents are semantic only: amber = active / attention, red = critical / cost, emerald = passed / resolved.
+ */
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --color-ink: #0b0f17;
-  --color-ink-2: #121826;
-  --color-ink-3: #1b2333;
-  --color-paper: #f8fafc;
-  --color-amber: #f59e0b;
-  --color-emerald: #10b981;
-  --color-vermilion: #ef4444;
-  --color-blueprint: #1e3a5f;
+
+  /* paper */
+  --color-canvas: #f7f6f2;
+  --color-surface: #ffffff;
+  --color-band: #f0eee8;
+  --color-line: #e5e2da;
+  --color-line-strong: #d6d2c8;
+  --color-ink: #18181b;
+  --color-ink-2: #52525b;
+  --color-ink-3: #6b6b73;
+
+  /* field (dark) */
+  --color-field: #111315;
+  --color-field-2: #1a1d21;
+  --color-field-3: #24282d;
+  --color-field-ink: #f4f4f5;
+  --color-field-ink-2: #a1a1aa;
+
+  /* semantic */
+  --color-attn: #d97706;
+  --color-attn-fill: #f59e0b;
+  --color-attn-ink: #b45309;
+  --color-attn-tint: #fdf6e7;
+  --color-crit: #dc2626;
+  --color-crit-ink: #b91c1c;
+  --color-crit-tint: #fdf0ee;
+  --color-ok: #059669;
+  --color-ok-ink: #047857;
+  --color-ok-tint: #ecf7f1;
 }
 
 html,
@@ -18,75 +44,104 @@ body,
 #root {
   height: 100%;
 }
+
 body {
   font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
-  background: var(--color-paper);
-  color: #0f172a;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-feature-settings: "cv11", "ss01";
 }
 
-/* Blueprint grid used on /ops and /unit */
-.blueprint {
-  background-color: #f8fafc;
-  background-image:
-    linear-gradient(rgba(30, 58, 95, 0.06) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(30, 58, 95, 0.06) 1px, transparent 1px),
-    linear-gradient(rgba(30, 58, 95, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(30, 58, 95, 0.035) 1px, transparent 1px);
-  background-size:
-    96px 96px,
-    96px 96px,
-    12px 12px,
-    12px 12px;
+/* Browser surfaces carry the design too. In the base layer so component utilities can refine them. */
+@layer base {
+  ::selection {
+    background: rgba(245, 158, 11, 0.28);
+    color: inherit;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-attn);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: none;
+  }
+  input,
+  textarea {
+    caret-color: var(--color-attn);
+  }
+  a {
+    text-underline-offset: 3px;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+  .field * {
+    scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  }
 }
 
-.shimmer {
-  background: linear-gradient(90deg, rgba(245, 158, 11, 0.06), rgba(245, 158, 11, 0.22), rgba(245, 158, 11, 0.06));
+/* Figures line up in every table, KPI and price. */
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Loading skeleton (used instead of spinners inside content). */
+.skeleton {
+  background: linear-gradient(90deg, var(--color-band) 0%, #f7f5ef 50%, var(--color-band) 100%);
   background-size: 200% 100%;
-  animation: shimmer 1.4s linear infinite;
+  animation: skeleton 1.3s ease-in-out infinite;
 }
-@keyframes shimmer {
+@keyframes skeleton {
   to {
     background-position: -200% 0;
   }
 }
 
 .pulse-ring {
-  animation: pulse-ring 1.8s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+  animation: pulse-ring 2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 @keyframes pulse-ring {
   0% {
-    transform: scale(0.85);
-    opacity: 0.7;
+    transform: scale(0.9);
+    opacity: 0.55;
   }
   100% {
-    transform: scale(1.6);
+    transform: scale(1.55);
     opacity: 0;
   }
 }
 
+/* One authored moment: new items settle in. */
 .enter {
-  animation: enter 0.35s ease-out both;
+  animation: enter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 @keyframes enter {
   from {
     opacity: 0;
-    transform: translateY(-6px);
+    transform: translateY(-4px);
   }
 }
 
-.ticker-row {
-  animation: ticker 0.4s ease-out both;
+.no-scrollbar {
+  scrollbar-width: none;
 }
-@keyframes ticker {
-  from {
-    opacity: 0;
-    background: rgba(245, 158, 11, 0.25);
-  }
-}
-
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .enter,
+  .pulse-ring,
+  .skeleton {
+    animation: none;
+  }
 }
 
 @media print {

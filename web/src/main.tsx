@@ -25,7 +25,19 @@ createRoot(document.getElementById("root")!).render(
         <Route path="/walk/:token" element={<Walk />} />
         <Route path="/client/:token" element={<ClientPage />} />
         <Route path="/unit/:token" element={<ClientPage />} />
-        <Route path="*" element={<div className="grid h-dvh place-items-center font-mono text-sm text-slate-500">Not found — try / or /ops</div>} />
+        <Route
+          path="*"
+          element={
+            <div className="grid h-dvh place-items-center bg-canvas px-6 text-center">
+              <div>
+                <p className="text-base font-semibold text-ink">This page doesn't exist</p>
+                <p className="mt-1 text-sm text-ink-2">
+                  Go to the <a href="/" className="font-medium text-ink underline">workspace</a> or the <a href="/ops" className="font-medium text-ink underline">inspection list</a>.
+                </p>
+              </div>
+            </div>
+          }
+        />
       </Routes>
       </AuthProvider>
     </BrowserRouter>

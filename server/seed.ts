@@ -121,9 +121,9 @@ const renovationHandover: InspectionTemplate = {
   severities: BUILD_SEVERITIES,
   categories: TRADES,
   resolutions: [
-    { id: "FIX_ON_SITE", label: "Fix On-Site Now", speak: "Ops says fix on-site now for {ref}, {title}. {crew}", tone: "go", withCrew: true, closes: true },
-    { id: "ACCEPT_DLP", label: "Accept into 7-Day DLP", speak: "Ops accepted {ref}, {title}, into the 7-day DLP list. Carry on.", tone: "neutral" },
-    { id: "REQUEST_CLOSEUP", label: "Request Spirit-Level / Close-Up", speak: "Ops needs a spirit-level close-up on {ref}, {title}. Point the camera closer and say snap.", tone: "warn", requestsCapture: true },
+    { id: "FIX_ON_SITE", label: "Fix On-Site", speak: "Ops says fix on-site now for {ref}, {title}. {crew}", tone: "go", withCrew: true, closes: true },
+    { id: "ACCEPT_DLP", label: "7-Day DLP", speak: "Ops accepted {ref}, {title}, into the 7-day DLP list. Carry on.", tone: "neutral" },
+    { id: "REQUEST_CLOSEUP", label: "Request Close-Up", speak: "Ops needs a spirit-level close-up on {ref}, {title}. Point the camera closer and say snap.", tone: "warn", requestsCapture: true },
   ],
   rooms: ROOMS_4RM,
   checklist: [
