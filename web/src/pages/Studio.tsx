@@ -1,10 +1,9 @@
-import { useEffect, useState } from "react";
-import { QrCode, RotateCcw, Loader2, X, CheckCircle2, ShieldCheck, ScanSearch, ExternalLink, Smartphone, HardHat, Home, Zap, Eye, Headphones, MessageSquareWarning } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { QrCode, RotateCcw, X, CheckCircle2, ShieldCheck, ScanSearch, ExternalLink, Smartphone, HardHat, Home, ChevronDown, FlaskConical, MessageSquareWarning } from "lucide-react";
 import { useInspection } from "../lib/useInspection";
 import { api } from "../lib/api";
-import type { OrgSummary } from "../lib/types";
-import { EventTicker } from "../components/EventTicker";
-import { GeminiBadge, Logo, StorageBadge, cx } from "../components/ui";
+import type { OrgSummary, Telemetry } from "../lib/types";
+import { Button, LiveDot, Logo, SystemInfo, cx } from "../components/ui";
 import { UserMenu } from "../components/UserMenu";
 
 interface Info {
@@ -14,14 +13,16 @@ interface Info {
 }
 
 const TONE_ICON = { pass: CheckCircle2, known: ShieldCheck, finding: ScanSearch, concern: MessageSquareWarning } as const;
+const TONE_COLOR = { pass: "text-ok", known: "text-ink-2", finding: "text-crit", concern: "text-attn-ink" } as const;
 
-/** Judge studio: worker phone, ops console and client portal for one inspection, side by side. */
+/** Multi-view workspace: the worker's phone, the ops console and the client portal for one inspection, side by side. */
 export default function Studio() {
   const [inspectionId, setInspectionId] = useState(() => new URLSearchParams(location.search).get("inspection") ?? "skyterrace-88b-14-22");
   const { state, connected } = useInspection(`/api/inspections/${inspectionId}/state`, `role=studio&inspection=${encodeURIComponent(inspectionId)}`);
   const [info, setInfo] = useState<Info | null>(null);
   const [orgs, setOrgs] = useState<OrgSummary[]>([]);
   const [qr, setQr] = useState(false);
+  const [demoOpen, setDemoOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [resetKey, setResetKey] = useState(0);
 
@@ -43,149 +44,186 @@ export default function Studio() {
     }
   };
   const reset = async () => {
-    if (!confirm("Reset this demo inspection? This clears its findings, checks, events and reports.")) return;
+    if (!confirm("Reset this inspection? All findings, checks and reports for it will be cleared.")) return;
     setBusy("reset");
     await api(`/api/demo/reset?inspection=${encodeURIComponent(inspectionId)}`, { method: "POST" });
     setResetKey((k) => k + 1);
     setBusy(null);
   };
   const v = state?.inspection.template.vocabulary;
-
-  const t = state?.telemetry ?? {};
-  const isLocalhost = /localhost|127\.0\.0\.1/.test(location.host);
+  const insp = state?.inspection;
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-[#0B0F17] text-slate-100">
-      {/* telemetry bar */}
-      <header className="flex flex-wrap items-center gap-3 border-b border-white/10 px-4 py-2.5">
-        <Logo dark />
-        <div className="hidden font-mono text-[10.5px] leading-tight text-slate-500 lg:block">
-          Speak & Show → Proactive Capture → Gemini → Ops Tap → Hear
-          <div className="text-slate-400">{state?.inspection.template.name}</div>
-        </div>
-        <select value={inspectionId} onChange={(e) => setInspectionId(e.target.value)} className="rounded-lg border border-white/15 bg-[#0d1220] px-2 py-1.5 text-[12px] text-slate-200">
-          {orgs.map((o) => (
-            <optgroup key={o.id} label={o.name}>
-              {o.inspections.map((i) => (
-                <option key={i.id} value={i.id}>{i.title} ({i.status.replace("_", " ")})</option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Latency label="Live Tool" icon={Zap} v={t.liveTool} />
-          <Latency label="Gemini Vision" icon={Eye} v={t.vision} />
-          <Latency label="Earbud Steering" icon={Headphones} v={t.earbudSteering} />
-          <div className="mx-1 h-5 w-px bg-white/10" />
-          <GeminiBadge p={state?.platform} dark />
-          <StorageBadge p={state?.platform} dark />
-          <UserMenu dark />
-          <span className={cx("h-2 w-2 rounded-full", connected ? "bg-emerald-400" : "bg-red-500")} title={connected ? "hub connected" : "reconnecting"} />
-          <button onClick={() => setQr(true)} className="flex items-center gap-1.5 rounded-lg border border-white/15 px-2.5 py-1.5 text-[12px] font-semibold hover:bg-white/5">
+    <div className="flex h-dvh flex-col overflow-hidden bg-[#ECEAE4]">
+      <header className="relative z-20 flex h-[52px] shrink-0 items-center gap-4 border-b border-line bg-surface px-4">
+        <Logo small />
+        <span className="h-5 w-px bg-line" />
+        <label className="relative flex min-w-0 items-center">
+          <span className="sr-only">Inspection</span>
+          <select
+            value={inspectionId}
+            onChange={(e) => setInspectionId(e.target.value)}
+            className="max-w-[440px] appearance-none truncate rounded-md bg-transparent py-1 pl-1 pr-6 text-sm font-semibold text-ink hover:bg-band focus:outline-none"
+          >
+            {orgs.map((o) => (
+              <optgroup key={o.id} label={o.name}>
+                {o.inspections.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.property.name} · {i.templateName}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-1 h-4 w-4 text-ink-2" />
+        </label>
+        {insp && <span className="hidden truncate text-sm text-ink-2 xl:block">{insp.property.address}</span>}
+
+        <div className="ml-auto flex items-center gap-2">
+          <LiveDot connected={connected} />
+          <span className="mx-1 h-5 w-px bg-line" />
+          <Button size="sm" onClick={() => setQr(true)}>
             <QrCode className="h-4 w-4" /> Pair phone
-          </button>
-          <button onClick={reset} className="flex items-center gap-1.5 rounded-lg border border-white/15 px-2.5 py-1.5 text-[12px] font-semibold hover:bg-white/5">
-            {busy === "reset" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />} Reset
-          </button>
+          </Button>
+          <Button size="sm" variant="ghost" loading={busy === "reset"} onClick={reset}>
+            {busy !== "reset" && <RotateCcw className="h-4 w-4" />} Reset
+          </Button>
+          <div className="relative">
+            <Button size="sm" variant="ghost" aria-expanded={demoOpen} onClick={() => setDemoOpen((o) => !o)}>
+              <FlaskConical className="h-4 w-4" /> Demo <ChevronDown className={cx("h-3.5 w-3.5 transition-transform", demoOpen && "rotate-180")} />
+            </Button>
+            {demoOpen && (
+              <DemoMenu
+                info={info}
+                busy={busy}
+                onRun={(id) => void run(id)}
+                onClose={() => setDemoOpen(false)}
+                platform={state?.platform}
+                telemetry={state?.telemetry}
+              />
+            )}
+          </div>
+          <span className="mx-1 h-5 w-px bg-line" />
+          <UserMenu />
         </div>
       </header>
 
-      {/* simulation bar */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-white/10 bg-[#0d1220] px-4 py-2">
-        <span className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-amber-400">Quick judge simulation</span>
-        {info?.scenarios.map((s) => {
-          const Icon = TONE_ICON[s.tone];
-          return (
-            <button
-              key={s.id}
-              disabled={!!busy}
-              onClick={() => run(s.id)}
-              className={cx(
-                "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold transition active:scale-[0.97] disabled:opacity-50",
-                s.tone === "pass" && "border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10",
-                s.tone === "known" && "border-white/15 text-slate-300 hover:bg-white/5",
-                s.tone === "finding" && "border-red-500/40 text-red-300 hover:bg-red-500/10",
-                s.tone === "concern" && "border-sky-500/40 text-sky-300 hover:bg-sky-500/10",
-              )}
-            >
-              {busy === s.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Icon className="h-3.5 w-3.5" />}
-              {s.label}
-            </button>
-          );
-        })}
-        {info && !info.scenarios.length && <span className="font-mono text-[11px] text-slate-500">No scripted scenarios for this inspection — use the phone.</span>}
-        <span className="ml-auto hidden font-mono text-[10.5px] text-slate-500 xl:block">Same tools as the live agent · local sample photos · real Gemini when keyed</span>
-      </div>
-
-      {/* 3 panes */}
       {info && (
-        <div key={resetKey} className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[400px_minmax(0,1fr)_minmax(0,1fr)]">
-          <Pane n={1} title={`${v?.worker ?? "Worker"} Phone + Live Eyes`} icon={Smartphone} href={info.urls.walk}>
-            <div className="flex h-full items-start justify-center overflow-hidden bg-[#06080d] py-2">
-              <div className="h-full max-h-[860px] w-[372px] overflow-hidden rounded-[34px] border-[6px] border-[#1d2433] shadow-2xl shadow-black">
-                <iframe src={`/walk/${info.tokens.worker}?embed=1`} allow="microphone; camera; autoplay" className="h-full w-full" title="walk" />
+        <div key={resetKey} className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[392px_minmax(0,1fr)_minmax(0,1fr)]">
+          <Pane title={v?.worker ?? "Inspector"} icon={Smartphone} href={info.urls.walk}>
+            <div className="flex h-full items-start justify-center overflow-hidden bg-band py-3">
+              <div className="h-full max-h-[860px] w-[364px] overflow-hidden rounded-[32px] border-[6px] border-[#26282c] bg-field shadow-[0_12px_32px_-12px_rgba(24,24,27,0.45)]">
+                <iframe src={`/walk/${info.tokens.worker}?embed=1`} allow="microphone; camera; autoplay" className="h-full w-full" title={`${v?.worker ?? "Inspector"} app`} />
               </div>
             </div>
           </Pane>
-          <Pane n={2} title={`${v?.ops ?? "Ops"} Console`} icon={HardHat} href={info.urls.ops}>
-            <iframe src={`/ops/${info.inspectionId}?embed=1`} className="h-full w-full bg-white" title="ops" />
+          <Pane title={v?.ops ?? "Site Ops"} icon={HardHat} href={info.urls.ops}>
+            <iframe src={`/ops/${info.inspectionId}?embed=1`} className="h-full w-full bg-canvas" title={`${v?.ops ?? "Ops"} console`} />
           </Pane>
-          <Pane n={3} title={`${v?.client ?? "Client"} Portal + Record`} icon={Home} href={info.urls.client}>
-            <iframe src={`/client/${info.tokens.client}?embed=1`} className="h-full w-full bg-white" title="client" />
+          <Pane title={v?.client ?? "Homeowner"} icon={Home} href={info.urls.client}>
+            <iframe src={`/client/${info.tokens.client}?embed=1`} className="h-full w-full bg-canvas" title={`${v?.client ?? "Client"} portal`} />
           </Pane>
         </div>
       )}
 
-      {/* event ticker */}
-      <div className="h-[132px] shrink-0 overflow-y-auto border-t border-white/10 bg-[#080b12]">
-        <EventTicker events={state?.events ?? []} dark max={30} />
-      </div>
-
-      {qr && info && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" onClick={() => setQr(false)}>
-          <div className="w-full max-w-sm rounded-2xl bg-white p-5 text-slate-900" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold">Pair your phone</h3>
-              <button onClick={() => setQr(false)}>
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <p className="mt-1 text-[13px] text-slate-600">Scan to open the field app with earbuds + Live Eyes.</p>
-            <img src={`/api/qr?url=${encodeURIComponent(info.urls.walk)}`} className="mx-auto my-4 w-60" alt="QR to /walk" />
-            <div className="break-all rounded-lg bg-slate-100 p-2 font-mono text-[11px]">{info.urls.walk}</div>
-            {isLocalhost && <p className="mt-2 font-mono text-[11px] text-amber-700">You're on localhost — phones can't reach it. Use the Cloud Run URL (or set PUBLIC_BASE_URL). Mic/camera need HTTPS.</p>}
-            <div className="mt-3 grid grid-cols-2 gap-2 text-[12px]">
-              <a href={info.urls.ops} target="_blank" className="flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5">/ops <ExternalLink className="h-3 w-3" /></a>
-              <a href={info.urls.client} target="_blank" className="flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5">/client <ExternalLink className="h-3 w-3" /></a>
-            </div>
-          </div>
-        </div>
-      )}
+      {qr && info && <PairDialog url={info.urls.walk} urls={info.urls} worker={v?.worker ?? "inspector"} onClose={() => setQr(false)} />}
     </div>
   );
 }
 
-function Latency({ label, v, icon: Icon }: { label: string; v?: { ms: number; note?: string }; icon: any }) {
-  const ms = v?.ms;
-  const tone = ms == null ? "text-slate-500" : ms < 1500 ? "text-emerald-300" : ms < 5000 ? "text-amber-300" : "text-red-300";
+function DemoMenu({ info, busy, onRun, onClose, platform, telemetry }: { info: Info | null; busy: string | null; onRun: (id: string) => void; onClose: () => void; platform?: Parameters<typeof SystemInfo>[0]["p"]; telemetry?: Telemetry }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    setTimeout(() => document.addEventListener("mousedown", onDown));
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+  const timings: [string, keyof Telemetry][] = [["Voice action", "liveTool"], ["Photo review", "vision"], ["Ops → earbuds", "earbudSteering"]];
   return (
-    <span title={v?.note} className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-[11px]">
-      <Icon className="h-3.5 w-3.5 text-slate-400" />
-      <span className="text-slate-400">{label}:</span>
-      <span key={ms} className={cx("ticker-row tabular-nums font-semibold", tone)}>{ms == null ? "___" : `${ms}ms`}</span>
-    </span>
+    <div ref={ref} role="menu" className="enter absolute right-0 top-[calc(100%+8px)] w-[340px] rounded-xl border border-line bg-surface p-1.5 shadow-[0_16px_40px_-16px_rgba(24,24,27,0.35)]">
+      <div className="px-2.5 pb-1 pt-2 text-xs font-medium text-ink-2">Run a scripted walkthrough step</div>
+      {info?.scenarios.map((s) => {
+        const Icon = TONE_ICON[s.tone];
+        return (
+          <button
+            key={s.id}
+            role="menuitem"
+            disabled={!!busy}
+            onClick={() => onRun(s.id)}
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-ink hover:bg-band disabled:opacity-50"
+          >
+            <Icon className={cx("h-4 w-4 shrink-0", TONE_COLOR[s.tone])} />
+            <span className="flex-1">{s.label}</span>
+            {busy === s.id && <span className="text-xs text-ink-2">Running…</span>}
+          </button>
+        );
+      })}
+      {info && !info.scenarios.length && <div className="px-2.5 py-2 text-sm text-ink-2">No scripted steps for this inspection. Use the phone instead.</div>}
+      <div className="mx-2.5 my-1.5 border-t border-line" />
+      <div className="space-y-2 px-2.5 pb-2 pt-1">
+        <div className="text-xs font-medium text-ink-2">System</div>
+        <SystemInfo p={platform} />
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-ink-2">
+          {timings.map(([label, key]) => (
+            <div key={key} className="contents">
+              <dt>{label}</dt>
+              <dd className="num font-mono text-ink">{telemetry?.[key] ? `${telemetry[key]!.ms} ms` : "None yet"}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </div>
   );
 }
 
-function Pane({ n, title, icon: Icon, href, children }: { n: number; title: string; icon: any; href: string; children: React.ReactNode }) {
+function PairDialog({ url, urls, worker, onClose }: { url: string; urls: Info["urls"]; worker: string; onClose: () => void }) {
+  const isLocalhost = /localhost|127\.0\.0\.1/.test(location.host);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
   return (
-    <section className="flex min-h-[520px] flex-col overflow-hidden rounded-xl border border-white/10 bg-[#0d1220] lg:min-h-0">
-      <header className="flex items-center gap-2 border-b border-white/10 px-3 py-2">
-        <span className="grid h-5 w-5 place-items-center rounded bg-amber-500 font-mono text-[11px] font-bold text-slate-950">{n}</span>
-        <Icon className="h-4 w-4 text-slate-400" />
-        <span className="text-[12.5px] font-semibold">{title}</span>
-        <a href={href} target="_blank" className="ml-auto text-slate-500 hover:text-white">
-          <ExternalLink className="h-3.5 w-3.5" />
+    <div className="fixed inset-0 z-50 grid place-items-center bg-ink/40 p-4" onClick={onClose}>
+      <div role="dialog" aria-labelledby="pair-title" className="enter w-full max-w-sm rounded-2xl border border-line bg-surface p-5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h3 id="pair-title" className="text-base font-semibold text-ink">Pair a phone</h3>
+            <p className="mt-1 text-sm text-ink-2">Scan with the {worker.toLowerCase()}'s phone to open the walkthrough app.</p>
+          </div>
+          <button onClick={onClose} aria-label="Close" className="rounded-md p-1 text-ink-2 hover:bg-band hover:text-ink">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        <img src={`/api/qr?url=${encodeURIComponent(url)}`} className="mx-auto my-5 w-56" alt="QR code for the walkthrough app" />
+        <div className="break-all rounded-lg bg-band px-3 py-2 font-mono text-xs text-ink">{url}</div>
+        {isLocalhost && <p className="mt-3 text-xs text-attn-ink">Phones can't reach localhost. Open this page from the deployed URL to pair; the camera and microphone also need HTTPS.</p>}
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <a href={urls.ops} target="_blank" className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-line-strong text-sm font-medium text-ink hover:bg-band">
+            Ops console <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+          <a href={urls.client} target="_blank" className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-line-strong text-sm font-medium text-ink hover:bg-band">
+            Client portal <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Pane({ title, icon: Icon, href, children }: { title: string; icon: any; href: string; children: React.ReactNode }) {
+  return (
+    <section className="flex min-h-[560px] flex-col overflow-hidden rounded-xl border border-line bg-surface lg:min-h-0">
+      <header className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
+        <Icon className="h-4 w-4 text-ink-2" />
+        <span className="text-sm font-semibold text-ink">{title}</span>
+        <a href={href} target="_blank" aria-label={`Open ${title} in a new tab`} className="ml-auto rounded-md p-1 text-ink-2 hover:bg-band hover:text-ink">
+          <ExternalLink className="h-4 w-4" />
         </a>
       </header>
       <div className="min-h-0 flex-1">{children}</div>

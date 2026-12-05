@@ -13,6 +13,7 @@ import { ctx, withTimeout } from "../ctx.js";
 import { config } from "../config.js";
 import type { BaselineComparison, Check, Finding, Inspection } from "../types.js";
 import { sha256 } from "./findingEngine.js";
+import { noDash, NO_DASH_RULE } from "../text.js";
 
 const now = () => new Date().toISOString();
 
@@ -87,8 +88,8 @@ Decide:
 basis = what you relied on: "photo" (a baseline photo), "checklist_pass" (a passing check), "text_note" (a finding's text only), or "none".
 baseline_ref = the ref of that record, exactly as listed.
 Confidence: "high" only with a baseline photo of the same item; text-only bases are at most "medium".
-For no_baseline only, indicative_signs may describe clues to the issue's age visible in the photo (dust or paint inside a crack, fresh sharp edges, discoloration) — or null.
-Never assign blame or liability, never mention costs. Be factual and brief.`;
+For no_baseline only, indicative_signs may describe clues to the issue's age visible in the photo (dust or paint inside a crack, fresh sharp edges, discoloration), or null.
+Never assign blame or liability, never mention costs. Be factual and brief. ${NO_DASH_RULE}`;
 }
 
 async function callModel(insp: Inspection, f: Finding, photo: Buffer, baseTitle: string, baseAt: string, cands: Candidate[]) {
@@ -155,7 +156,7 @@ export async function compareWithBaseline(insp: Inspection, f: Finding, photo: B
       raw = heuristic(f, photo, candidates);
     }
   } else raw = heuristic(f, photo, candidates);
-  const r = sanitize(raw, candidates, f);
+  const r = sanitize(noDash(raw), candidates, f);
   const ref = candidates.find((c) => c.ref === r.baseline_ref) ?? null;
   return {
     verdict: r.verdict,

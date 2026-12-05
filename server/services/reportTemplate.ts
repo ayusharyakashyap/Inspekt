@@ -1,5 +1,5 @@
 /**
- * Inspection record (proof record) — rendered from the event-sourced data, labelled with the engine that wrote the narrative.
+ * Inspection record (proof record), rendered from the event-sourced data, labelled with the engine that wrote the narrative.
  * All numbers are deterministic and only use costs entered by Ops. Each evidence file is listed with its SHA-256.
  */
 import type { Inspection, Finding, Check, EventDoc, Concern, Comment } from "../types.js";
@@ -22,7 +22,7 @@ export interface RecordMath {
   contract: null | { value: number; retentionPct: number; retention: number; openCost: number; holdback: number; releasable: number };
 }
 
-/** Deterministic, auditable math — identical whichever engine wrote the narrative. */
+/** Deterministic, auditable math, identical whichever engine wrote the narrative. */
 export function computeRecordMath(insp: Inspection, findings: Finding[], at = new Date()): RecordMath {
   const t = insp.template;
   const day = 86_400_000;
@@ -132,7 +132,7 @@ export function renderRecordHtml(opts: {
             ${bl.baselinePhotoKey ? `<img src="${mediaBase}/media/${esc(bl.baselinePhotoKey)}"/>` : ""}
             <div><b>${verdictLabel[bl.verdict]}</b> vs ${esc(bl.baselineInspectionTitle)} (${esc(bl.baselineAt.slice(0, 10))}) · basis: ${basisLabel[bl.basis]}${bl.baselineRef ? ` ${esc(bl.baselineRef)}` : ""} · confidence ${bl.confidence} · ${esc(bl.model ?? bl.mode)}<br/>${esc(bl.explanation)}
             ${bl.indicativeSigns ? `<br/><i>Indicative only: ${esc(bl.indicativeSigns)}</i>` : ""}
-            ${bl.verdict === "no_baseline" ? "<br/><b>No baseline — the decision on this item is a judgment call.</b>" : ""}
+            ${bl.verdict === "no_baseline" ? "<br/><b>No baseline record: the decision on this item is a judgment call.</b>" : ""}
             ${bl.baselinePhotoSha256 ? `<div class="hash">baseline photo sha256 ${esc(bl.baselinePhotoSha256)}</div>` : ""}</div></div>`
         : "";
       const ev = f.evidence.map((e) => `<div class="hash">${e.kind} · sha256 ${esc(e.sha256)} · ${e.bytes.toLocaleString()} B · ${esc(e.uploadedAt.replace("T", " ").slice(0, 19))}Z</div>`).join("");
@@ -143,7 +143,7 @@ export function renderRecordHtml(opts: {
           <h3>${esc(f.title)}</h3>
           <p class="clause">${esc(f.standardCited ?? "")}</p>
           <p>${esc(f.recordNote ?? "")}</p>
-          <p class="mono">${esc(catLabel(f.category))} · Decision: ${esc(f.decision?.label ?? "Awaiting Ops")}${f.cost ? ` · Cost (Ops): ${money(f.cost.currency, f.cost.amount)}` : ""} · Assessed by: ${esc(f.assessModel ?? f.assessMode ?? "—")}</p>
+          <p class="mono">${esc(catLabel(f.category))} · Decision: ${esc(f.decision?.label ?? "Awaiting Ops")}${f.cost ? ` · Cost (Ops): ${money(f.cost.currency, f.cost.amount)}` : ""} · Assessed by: ${esc(f.assessModel ?? f.assessMode ?? "Not recorded")}</p>
           ${blHtml}
           ${ev}
         </div></div>`;
@@ -154,7 +154,7 @@ export function renderRecordHtml(opts: {
   const firstEv = events[0]?.created_at ?? insp.createdAt;
   const lastEv = events[events.length - 1]?.created_at ?? generatedAt;
 
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(v.reportTitle)} — ${esc(insp.property.name)}</title>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(v.reportTitle)} · ${esc(insp.property.name)}</title>
 <style>
 @page{size:A4;margin:14mm}
 *{box-sizing:border-box}body{font:13px/1.5 Inter,system-ui,sans-serif;color:#0F172A;margin:0;padding:28px;background:#fff}
@@ -186,7 +186,7 @@ ${m.baseline ? `<p class="mono">Compared against baseline ${esc(insp.baselineIns
 ${m.contract ? `<p class="mono">Contract ${money(cur, m.contract.value)} · Holdback = max(${m.contract.retentionPct}% retention ${money(cur, m.contract.retention)}, 1.5 × open Ops-entered cost ${money(cur, m.contract.openCost)}) = <b>${money(cur, m.contract.holdback)}</b> · Releasable ${money(cur, m.contract.releasable)}</p>` : ""}
 <h2>Recommendation</h2><p>${esc(n.recommendation)}</p>
 <h2>Schedule by category</h2><table><tr><th>Category</th><th>Items</th><th>Ops cost</th><th>Open items due by</th><th>Notes</th></tr>
-${m.byCategory.map((c) => `<tr><td>${esc(c.label)}</td><td>${c.count}</td><td>${c.cost ? money(cur, c.cost) : "—"}</td><td class="mono">${c.dueBy ?? "—"}</td><td>${esc(n.category_notes.find((x) => x.category === c.category)?.note ?? "")}</td></tr>`).join("") || `<tr><td colspan="5">Nothing recorded.</td></tr>`}
+${m.byCategory.map((c) => `<tr><td>${esc(c.label)}</td><td>${c.count}</td><td>${c.cost ? money(cur, c.cost) : "Not set"}</td><td class="mono">${c.dueBy ?? "Not set"}</td><td>${esc(n.category_notes.find((x) => x.category === c.category)?.note ?? "")}</td></tr>`).join("") || `<tr><td colspan="5">Nothing recorded.</td></tr>`}
 </table>
 <h2>${esc(v.findings)} register (${findings.length}) · with evidence fingerprints</h2>${rows || "<p>Nothing recorded.</p>"}
 <h2>Passing checks (${passed.length}) & pre-existing conditions acknowledged (${known.length})</h2>
@@ -195,7 +195,7 @@ ${concerns.length ? `<h2>${esc(v.client)} concerns (${concerns.length})</h2>
 <table><tr><th>Ref</th><th>Raised</th><th>Concern</th><th>Outcome</th><th>Thread</th></tr>${concerns.map((c) => {
   const th = comments.filter((x) => x.threadId === c.id);
   const photo = c.evidence.find((e) => e.kind === "photo");
-  return `<tr><td class="mono">${esc(c.ref)}</td><td>${esc(c.raisedBy.name)}<br/><span class="mono">${esc(c.createdAt.slice(0, 16).replace("T", " "))}</span></td><td>${c.room ? `<b>${esc(c.room)}</b> · ` : ""}${esc(c.text)}${photo ? `<br/><span class="mono">photo sha256 ${esc(photo.sha256)}</span>` : ""}</td><td class="mono">${esc(c.status.toUpperCase())}${c.linkedFindingRef ? ` → ${esc(c.linkedFindingRef)}` : ""}</td><td>${th.map((x) => `<div><b>${esc(x.author.name)}</b>${x.aiDrafted ? " <i>(AI-drafted, sent by Ops)</i>" : ""}: ${esc(x.text)}</div>`).join("") || "—"}</td></tr>`;
+  return `<tr><td class="mono">${esc(c.ref)}</td><td>${esc(c.raisedBy.name)}<br/><span class="mono">${esc(c.createdAt.slice(0, 16).replace("T", " "))}</span></td><td>${c.room ? `<b>${esc(c.room)}</b> · ` : ""}${esc(c.text)}${photo ? `<br/><span class="mono">photo sha256 ${esc(photo.sha256)}</span>` : ""}</td><td class="mono">${esc(c.status.toUpperCase())}${c.linkedFindingRef ? ` → ${esc(c.linkedFindingRef)}` : ""}</td><td>${th.map((x) => `<div><b>${esc(x.author.name)}</b>${x.aiDrafted ? " <i>(AI-drafted, sent by Ops)</i>" : ""}: ${esc(x.text)}</div>`).join("") || "None"}</td></tr>`;
 }).join("")}</table>` : ""}
 ${(() => {
   const disputes = findings.map((f) => ({ f, th: comments.filter((x) => x.threadId === f.id) })).filter((x) => x.th.length);

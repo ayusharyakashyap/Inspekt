@@ -1,18 +1,19 @@
 import { useState } from "react";
-import { Camera, CheckCheck, FilePlus2, Loader2, MessageSquare, Send, Sparkles } from "lucide-react";
+import { Camera, CheckCheck, FilePlus2, MessageSquare, Send, Sparkles } from "lucide-react";
 import { api, mediaUrl, shortHash, timeAgo } from "../lib/api";
 import type { Comment, Concern, Inspection } from "../lib/types";
-import { Pill, cx } from "./ui";
+import { Button, Pill, cx } from "./ui";
 
-/** Placeholder UI — the redesign can restyle freely; data contract is in docs/FRONTEND_HANDOFF.md. */
+/** Concern + comment-thread components, styled with the design tokens. Data contract: docs/FRONTEND_HANDOFF.md. */
 
 const ROLE_CLS: Record<string, string> = {
-  ops: "bg-slate-900 text-white",
-  admin: "bg-slate-900 text-white",
-  client: "bg-sky-100 text-sky-900",
-  worker: "bg-amber-100 text-amber-900",
-  system: "bg-slate-100 text-slate-500",
+  ops: "bg-ink text-white",
+  admin: "bg-ink text-white",
+  client: "bg-band text-ink",
+  worker: "bg-attn-tint text-attn-ink",
+  system: "bg-band text-ink-2",
 };
+const ROLE_LABEL: Record<string, string> = { ops: "Ops", admin: "Ops", client: "Client", worker: "Field", system: "Note" };
 
 /** A comment thread on a finding or concern. `post` hides whether we're on a session or a magic link. */
 export function CommentThread({ comments, post, placeholder = "Add a comment…", compact }: { comments: Comment[]; post?: (text: string) => Promise<unknown>; placeholder?: string; compact?: boolean }) {
@@ -31,19 +32,19 @@ export function CommentThread({ comments, post, placeholder = "Add a comment…"
   };
   if (!open)
     return (
-      <button onClick={() => setOpen(true)} className="flex items-center gap-1 font-mono text-[10.5px] text-slate-500 hover:text-slate-800">
-        <MessageSquare className="h-3 w-3" /> Comment
+      <button onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-2 hover:text-ink">
+        <MessageSquare className="h-3.5 w-3.5" /> Comment
       </button>
     );
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       {comments.map((c) => (
-        <div key={c.id} className="flex gap-2 text-[12px]">
-          <span className={cx("h-fit shrink-0 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase", ROLE_CLS[c.author.role])}>{c.author.role}</span>
+        <div key={c.id} className="flex gap-2 text-sm">
+          <span className={cx("h-fit shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium", ROLE_CLS[c.author.role])}>{ROLE_LABEL[c.author.role] ?? c.author.role}</span>
           <div className="min-w-0">
-            <span className="font-semibold text-slate-800">{c.author.name}</span>
-            <span className="ml-1.5 font-mono text-[10px] text-slate-400">{timeAgo(c.createdAt)}</span>
-            <div className="whitespace-pre-wrap text-slate-700">{c.text}</div>
+            <span className="font-medium text-ink">{c.author.name}</span>
+            <span className="ml-1.5 text-xs text-ink-2">{timeAgo(c.createdAt)}</span>
+            <p className="whitespace-pre-wrap leading-snug text-ink">{c.text}</p>
           </div>
         </div>
       ))}
@@ -54,11 +55,11 @@ export function CommentThread({ comments, post, placeholder = "Add a comment…"
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submit()}
             placeholder={placeholder}
-            className="min-w-0 flex-1 rounded-md border border-slate-300 px-2 py-1 text-[12px]"
+            className="h-8 min-w-0 flex-1 rounded-md border border-line-strong bg-surface px-2.5 text-sm focus:border-attn focus:outline-none"
           />
-          <button onClick={submit} disabled={busy || !text.trim()} className="rounded-md bg-slate-900 px-2 py-1 text-white disabled:opacity-40">
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-          </button>
+          <Button size="sm" variant="primary" onClick={submit} loading={busy} disabled={!text.trim()} aria-label="Send">
+            {!busy && <Send className="h-3.5 w-3.5" />}
+          </Button>
         </div>
       )}
     </div>
@@ -93,37 +94,37 @@ export function RaiseConcern({ inspection, endpoint }: { inspection: Inspection;
     }
   };
   return (
-    <div className="space-y-2 p-4">
+    <div className="space-y-2.5 p-4">
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
         rows={3}
-        placeholder={`Spotted something? e.g. "The kitchen tap drips even when closed."`}
-        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-[13px]"
+        placeholder={`Spotted something? For example: "The kitchen tap drips even when it's closed."`}
+        className="w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm focus:border-attn focus:outline-none"
       />
       <div className="flex flex-wrap items-center gap-2">
-        <select value={room} onChange={(e) => setRoom(e.target.value)} className="rounded-md border border-slate-300 px-2 py-1.5 text-[12px]">
+        <select value={room} onChange={(e) => setRoom(e.target.value)} className="h-9 rounded-lg border border-line-strong bg-surface px-2 text-sm text-ink">
           <option value="">Room (optional)</option>
           {inspection.template.rooms.map((r) => <option key={r.id} value={r.name}>{r.name}</option>)}
         </select>
-        <label className="flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-300 px-2 py-1.5 text-[12px] text-slate-700">
-          <Camera className="h-3.5 w-3.5" /> {photo ? photo.name.slice(0, 24) : "Add photo"}
+        <label className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-ink hover:border-ink-3">
+          <Camera className="h-4 w-4" /> {photo ? photo.name.slice(0, 24) : "Add photo"}
           <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
         </label>
-        <button onClick={submit} disabled={busy || text.trim().length < 2} className="ml-auto flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-[12px] font-bold text-white disabled:opacity-40">
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Send to {v.ops}
-        </button>
+        <Button variant="primary" onClick={submit} loading={busy} disabled={text.trim().length < 2} className="ml-auto">
+          {!busy && <Send className="h-4 w-4" />} Send to {v.ops}
+        </Button>
       </div>
-      {msg && <div className="font-mono text-[11px] text-emerald-700">{msg}</div>}
+      {msg && <p role="status" className="text-sm text-ok-ink">{msg}</p>}
     </div>
   );
 }
 
-const STATUS: Record<Concern["status"], { label: string; tone: "amber" | "sky" | "emerald" | "slate" }> = {
-  triaging: { label: "Received", tone: "slate" },
-  open: { label: "Awaiting reply", tone: "amber" },
-  responded: { label: "Replied", tone: "sky" },
-  resolved: { label: "Resolved", tone: "emerald" },
+const STATUS: Record<Concern["status"], { label: string; tone: "neutral" | "attn" | "ok" }> = {
+  triaging: { label: "Received", tone: "neutral" },
+  open: { label: "Awaiting reply", tone: "attn" },
+  responded: { label: "Replied", tone: "neutral" },
+  resolved: { label: "Resolved", tone: "ok" },
 };
 
 const KIND: Record<string, string> = {
@@ -137,11 +138,11 @@ function ConcernHeader({ c }: { c: Concern }) {
   const s = STATUS[c.status];
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="font-mono text-[11px] font-bold text-slate-900">{c.ref}</span>
+      <span className="font-mono text-sm font-medium text-ink">{c.ref}</span>
       <Pill tone={s.tone}>{s.label}</Pill>
       {c.room && <Pill>{c.room}</Pill>}
-      {c.linkedFindingRef && <Pill tone="red">Logged as {c.linkedFindingRef}</Pill>}
-      <span className="ml-auto font-mono text-[10px] text-slate-400">{c.raisedBy.name} · {timeAgo(c.createdAt)}</span>
+      {c.linkedFindingRef && <Pill tone="crit">Logged as {c.linkedFindingRef}</Pill>}
+      <span className="ml-auto text-xs text-ink-2">{c.raisedBy.name} · {timeAgo(c.createdAt)}</span>
     </div>
   );
 }
@@ -150,10 +151,10 @@ function ConcernBody({ c }: { c: Concern }) {
   const photo = c.evidence.find((e) => e.kind === "photo");
   return (
     <div className="flex gap-3">
-      {photo && <img src={mediaUrl(photo.key)} title={`sha256 ${photo.sha256}`} className="h-16 w-20 shrink-0 rounded object-cover" />}
-      <div className="min-w-0 text-[13px] text-slate-800">
+      {photo && <img src={mediaUrl(photo.key)} alt="Client photo" title={`Fingerprint ${photo.sha256}`} className="h-16 w-20 shrink-0 rounded-lg object-cover" />}
+      <div className="min-w-0 text-sm leading-snug text-ink">
         {c.text}
-        {photo && <div className="font-mono text-[10px] text-slate-400">photo sha256 {shortHash(photo.sha256)}</div>}
+        {photo && <p className="mt-0.5 text-xs text-ink-2">Photo fingerprint <span className="font-mono text-ink">{shortHash(photo.sha256)}</span></p>}
       </div>
     </div>
   );
@@ -162,11 +163,11 @@ function ConcernBody({ c }: { c: Concern }) {
 /** Client view of a concern: their text, status and the reply thread. */
 export function ClientConcernCard({ c, comments, post }: { c: Concern; comments: Comment[]; post: (text: string) => Promise<unknown> }) {
   return (
-    <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
+    <div className="space-y-3 rounded-xl border border-line bg-surface p-4">
       <ConcernHeader c={c} />
       <ConcernBody c={c} />
-      <div className="border-t border-slate-100 pt-2">
-        <CommentThread comments={comments} post={post} placeholder="Reply…" />
+      <div className="border-t border-line pt-3">
+        <CommentThread comments={comments} post={post} placeholder="Reply" />
       </div>
     </div>
   );
@@ -197,41 +198,39 @@ export function OpsConcernCard({ c, comments, inspection }: { c: Concern; commen
   const t = c.triage;
   const done = c.status === "resolved";
   return (
-    <div className={cx("space-y-2 rounded-xl border bg-white p-3", c.status === "open" ? "border-amber-300" : "border-slate-200")}>
+    <div className={cx("space-y-3 rounded-xl border bg-surface p-4", c.status === "open" ? "border-[#f1d9a8]" : "border-line")}>
       <ConcernHeader c={c} />
       <ConcernBody c={c} />
-      {c.status === "triaging" && (
-        <div className="flex items-center gap-1.5 font-mono text-[11px] text-slate-500"><Loader2 className="h-3 w-3 animate-spin" /> Triaging…</div>
-      )}
+      {c.status === "triaging" && <div className="skeleton h-10 rounded-lg" aria-label="Checking against the record" />}
       {t && (
-        <div className="rounded-md border border-violet-200 bg-violet-50/60 px-2.5 py-1.5 text-[12px] text-violet-950">
-          <div className="flex flex-wrap items-center gap-1.5 font-semibold">
-            <Sparkles className="h-3.5 w-3.5" /> {KIND[t.kind]}
-            {(t.relatedFindingRef || t.relatedKnownConditionId) && <span className="font-mono">→ {t.relatedFindingRef ?? t.relatedKnownConditionId}</span>}
-            <span className="font-mono text-[10px] font-normal opacity-70">{t.confidence} · {t.mode === "gemini" ? t.model : "heuristic"} · Ops only</span>
-          </div>
-          <div>{t.summary}</div>
+        <div className="rounded-lg border border-line bg-band px-3 py-2 text-sm" title={t.mode === "gemini" ? `Suggested by ${t.model}` : "Suggested by local rules"}>
+          <p className="flex flex-wrap items-center gap-1.5 font-medium text-ink">
+            <Sparkles className="h-4 w-4 text-attn" /> Looks like: {KIND[t.kind].toLowerCase()}
+            {(t.relatedFindingRef || t.relatedKnownConditionId) && <span className="font-mono">{t.relatedFindingRef ?? t.relatedKnownConditionId}</span>}
+            <span className="text-xs font-normal text-ink-2">· {t.confidence} confidence · only you see this</span>
+          </p>
+          <p className="mt-0.5 text-ink-2">{t.summary}</p>
         </div>
       )}
       <CommentThread comments={comments} compact />
       {!done && (
-        <div className="space-y-1.5 border-t border-slate-100 pt-2">
-          <textarea value={text} onChange={(e) => setDraft(e.target.value)} rows={2} placeholder={`Reply to the ${v.client.toLowerCase()}…`} className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-[12px]" />
-          <div className="flex flex-wrap gap-1.5">
-            <button disabled={!!busy || !text.trim()} onClick={() => respond(false)} className="flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-[12px] font-semibold text-white disabled:opacity-40">
-              {busy === "send" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Send
-            </button>
-            <button disabled={!!busy || !text.trim()} onClick={() => respond(true)} className="flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[12px] font-semibold text-emerald-800 disabled:opacity-40">
-              {busy === "resolve" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCheck className="h-3.5 w-3.5" />} Send & resolve
-            </button>
+        <div className="space-y-2 border-t border-line pt-3">
+          <textarea value={text} onChange={(e) => setDraft(e.target.value)} rows={2} placeholder={`Reply to the ${v.client.toLowerCase()}`} className="w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm focus:border-attn focus:outline-none" />
+          {aiDrafted && text && <p className="text-xs text-attn-ink">Suggested reply. Check and edit it before sending.</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="primary" loading={busy === "send"} disabled={!!busy || !text.trim()} onClick={() => respond(false)}>
+              {busy !== "send" && <Send className="h-3.5 w-3.5" />} Send
+            </Button>
+            <Button size="sm" variant="go" loading={busy === "resolve"} disabled={!!busy || !text.trim()} onClick={() => respond(true)}>
+              {busy !== "resolve" && <CheckCheck className="h-3.5 w-3.5" />} Send and resolve
+            </Button>
             {!c.linkedFindingId && (
-              <button disabled={!!busy} onClick={() => run("convert", () => api(`${base}/convert`, { method: "POST" }))} className="flex items-center gap-1 rounded-md border border-red-300 bg-red-50 px-2.5 py-1 text-[12px] font-semibold text-red-800 disabled:opacity-40">
-                {busy === "convert" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FilePlus2 className="h-3.5 w-3.5" />} Log as {v.finding.toLowerCase()}
-              </button>
+              <Button size="sm" variant="secondary" loading={busy === "convert"} disabled={!!busy} onClick={() => run("convert", () => api(`${base}/convert`, { method: "POST" }))}>
+                {busy !== "convert" && <FilePlus2 className="h-3.5 w-3.5" />} Log as {v.finding.toLowerCase()}
+              </Button>
             )}
-            {aiDrafted && text && <span className="self-center font-mono text-[10px] text-violet-600">AI draft — edit before sending</span>}
           </div>
-          {err && <div className="font-mono text-[11px] text-red-600">{err}</div>}
+          {err && <p className="text-sm text-crit-ink">{err}</p>}
         </div>
       )}
     </div>

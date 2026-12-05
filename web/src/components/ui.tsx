@@ -1,82 +1,130 @@
-import type { ReactNode } from "react";
-import { Cloud, HardDrive, Sparkles, CircleOff } from "lucide-react";
+import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { Loader2 } from "lucide-react";
 import type { Platform, SeverityDef, Tone } from "../lib/types";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
+/** Wordmark. The mark is a tapping-rod head over a tile corner. */
 export function Logo({ dark = false, small = false }: { dark?: boolean; small?: boolean }) {
   return (
     <div className="flex items-center gap-2 select-none">
-      <svg viewBox="0 0 32 32" className={small ? "h-6 w-6" : "h-8 w-8"}>
-        <rect width="32" height="32" rx="7" fill={dark ? "#F59E0B" : "#0B0F17"} />
-        <path d="M8 9h7v2H10v5H8zM24 23h-7v-2h5v-5h2z" fill={dark ? "#0B0F17" : "#F59E0B"} />
-        <circle cx="16" cy="16" r="3" fill="#EF4444" />
+      <svg viewBox="0 0 24 24" className={small ? "h-5 w-5" : "h-6 w-6"} aria-hidden>
+        <rect x="1" y="1" width="22" height="22" rx="5" fill={dark ? "#F4F4F5" : "#18181B"} />
+        <path d="M6 7h6M6 7v6" stroke={dark ? "#111315" : "#F7F6F2"} strokeWidth="2" strokeLinecap="round" />
+        <circle cx="15.5" cy="15.5" r="3" fill="#F59E0B" />
       </svg>
-      <div className={cx("font-extrabold tracking-tight", small ? "text-base" : "text-lg", dark ? "text-white" : "text-slate-900")}>
-        In<span className="text-amber-500">spekt</span>
-      </div>
+      <span className={cx("font-semibold tracking-tight", small ? "text-[15px]" : "text-base", dark ? "text-field-ink" : "text-ink")}>Inspekt</span>
     </div>
   );
 }
 
 const SEV: Record<Tone, string> = {
-  critical: "bg-red-500 text-white",
-  major: "bg-amber-500 text-slate-950",
-  minor: "bg-sky-500 text-white",
-  cosmetic: "bg-slate-500 text-white",
+  critical: "bg-crit-tint text-crit-ink border-[#f3c9c4]",
+  major: "bg-attn-tint text-attn-ink border-[#f1d9a8]",
+  minor: "bg-band text-ink-2 border-line-strong",
+  cosmetic: "bg-surface text-ink-2 border-line",
 };
-/** Severity chip. Label and color come from the template's severity definition. */
-export function SeverityBadge({ sev, pending = "ASSESSING" }: { sev: SeverityDef | null; pending?: string }) {
-  return <span title={sev?.description} className={cx("rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider", sev ? SEV[sev.tone] : "bg-slate-200 text-slate-600")}>{sev?.label ?? pending}</span>;
-}
-
-export function Pill({ children, tone = "slate", mono = true, className }: { children: ReactNode; tone?: "slate" | "amber" | "emerald" | "red" | "dark" | "sky"; mono?: boolean; className?: string }) {
-  const t = {
-    slate: "bg-white text-slate-700 border-slate-300",
-    amber: "bg-amber-50 text-amber-800 border-amber-300",
-    emerald: "bg-emerald-50 text-emerald-800 border-emerald-300",
-    red: "bg-red-50 text-red-700 border-red-300",
-    sky: "bg-sky-50 text-sky-800 border-sky-300",
-    dark: "bg-white/5 text-slate-200 border-white/15",
-  }[tone];
-  return <span className={cx("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] whitespace-nowrap", mono && "font-mono", t, className)}>{children}</span>;
-}
-
-export function StorageBadge({ p, dark }: { p?: Platform; dark?: boolean }) {
-  if (!p) return null;
-  const gcp = p.storageMode === "gcp";
+/** Severity chip. Label and colour come from the template's severity definition. */
+export function SeverityBadge({ sev, pending = "Reviewing" }: { sev: SeverityDef | null; pending?: string }) {
   return (
-    <span title={p.storageReason}>
-      <Pill tone={dark ? "dark" : gcp ? "emerald" : "amber"}>
-        {gcp ? <Cloud className="h-3.5 w-3.5" /> : <HardDrive className="h-3.5 w-3.5" />}
-        {p.storage}
-      </Pill>
+    <span title={sev?.description} className={cx("inline-flex shrink-0 items-center rounded-md border px-2 py-0.5 text-xs font-medium", sev ? SEV[sev.tone] : "border-line bg-band text-ink-2")}>
+      {sev?.label ?? pending}
     </span>
   );
 }
 
-export function GeminiBadge({ p, dark }: { p?: Platform; dark?: boolean }) {
-  if (!p) return null;
+type PillTone = "neutral" | "attn" | "ok" | "crit" | "dark" | "slate" | "amber" | "emerald" | "red" | "sky";
+export function Pill({ children, tone = "neutral", className }: { children: ReactNode; tone?: PillTone; className?: string }) {
+  const t: Record<PillTone, string> = {
+    neutral: "bg-surface text-ink-2 border-line",
+    attn: "bg-attn-tint text-attn-ink border-[#f1d9a8]",
+    ok: "bg-ok-tint text-ok-ink border-[#bfe3cf]",
+    crit: "bg-crit-tint text-crit-ink border-[#f3c9c4]",
+    dark: "bg-white/5 text-field-ink-2 border-white/10",
+    slate: "bg-surface text-ink-2 border-line",
+    amber: "bg-attn-tint text-attn-ink border-[#f1d9a8]",
+    emerald: "bg-ok-tint text-ok-ink border-[#bfe3cf]",
+    red: "bg-crit-tint text-crit-ink border-[#f3c9c4]",
+    sky: "bg-band text-ink-2 border-line-strong",
+  };
+  return <span className={cx("inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium", t[tone], className)}>{children}</span>;
+}
+
+/** Small connection indicator: a dot plus a word, never a backend name. */
+export function LiveDot({ connected, dark, label }: { connected: boolean; dark?: boolean; label?: string }) {
   return (
-    <span title={p.gemini ? `${p.liveModel} · ${p.opsModel} · ${p.managedAgent}` : "Set GEMINI_API_KEY to enable live Gemini calls"}>
-      <Pill tone={dark ? "dark" : p.gemini ? "sky" : "red"}>
-        {p.gemini ? <Sparkles className="h-3.5 w-3.5" /> : <CircleOff className="h-3.5 w-3.5" />}
-        {p.gemini ? "Gemini · live" : "Gemini off · fallbacks"}
-      </Pill>
+    <span className={cx("inline-flex items-center gap-1.5 text-xs", dark ? "text-field-ink-2" : "text-ink-2")} title={connected ? "Receiving live updates" : "Reconnecting…"}>
+      <span className={cx("h-2 w-2 rounded-full", connected ? "bg-ok" : "bg-attn-fill")} />
+      {label ?? (connected ? "Live" : "Reconnecting")}
     </span>
   );
 }
 
-export function Panel({ title, right, children, className }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string }) {
+type BtnVariant = "primary" | "secondary" | "ghost" | "go" | "warn";
+export function Button({ variant = "secondary", size = "md", loading, children, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: BtnVariant; size?: "sm" | "md" | "lg"; loading?: boolean }) {
+  const v: Record<BtnVariant, string> = {
+    primary: "bg-ink text-white hover:bg-[#2a2a2e] border-transparent",
+    secondary: "bg-surface text-ink border-line-strong hover:border-ink-3 hover:bg-[#fbfaf7]",
+    ghost: "bg-transparent text-ink-2 border-transparent hover:bg-band hover:text-ink",
+    go: "bg-ok-ink text-white border-transparent hover:bg-[#065f46]",
+    warn: "bg-attn-fill text-ink border-transparent hover:bg-[#e8930a]",
+  };
+  const s = { sm: "h-8 px-2.5 text-xs gap-1.5", md: "h-9 px-3.5 text-sm gap-2", lg: "h-11 px-4 text-sm gap-2" }[size];
   return (
-    <section className={cx("rounded-xl border border-slate-200 bg-white/90 shadow-[0_1px_0_rgba(15,23,42,0.04)] backdrop-blur", className)}>
+    <button
+      {...rest}
+      disabled={rest.disabled || loading}
+      className={cx("inline-flex items-center justify-center rounded-lg border font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50", v[variant], s, className)}
+    >
+      {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+      {children}
+    </button>
+  );
+}
+
+export function Panel({ title, right, children, className, padded }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string; padded?: boolean }) {
+  return (
+    <section className={cx("rounded-xl border border-line bg-surface", className)}>
       {title && (
-        <header className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5">
-          <h2 className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">{title}</h2>
+        <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+          <h2 className="text-sm font-semibold text-ink">{title}</h2>
           {right}
         </header>
       )}
-      {children}
+      <div className={padded ? "p-4" : undefined}>{children}</div>
     </section>
   );
 }
+
+/** Label / value pair used instead of nested boxed stat cards. */
+export function Field({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={className}>
+      <dt className="text-xs text-ink-2">{label}</dt>
+      <dd className="mt-0.5 text-sm font-medium text-ink">{children}</dd>
+    </div>
+  );
+}
+
+/** System details for the Demo drawer only, never shown on user-facing surfaces. */
+export function SystemInfo({ p }: { p?: Platform }) {
+  if (!p) return null;
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-ink-2">
+      <dt>Storage</dt>
+      <dd className="text-ink">{p.storage}</dd>
+      <dt>AI</dt>
+      <dd className="text-ink">{p.gemini ? "Connected" : "Offline, using local rules"}</dd>
+      {p.gemini && (
+        <>
+          <dt>Models</dt>
+          <dd className="font-mono text-ink">{p.liveModel} · {p.opsModel}</dd>
+        </>
+      )}
+    </dl>
+  );
+}
+
+/* Retired: backend/AI badges no longer appear on user-facing surfaces (see SystemInfo in the Demo drawer). */
+export const GeminiBadge = (_: { p?: Platform; dark?: boolean }) => null;
+export const StorageBadge = (_: { p?: Platform; dark?: boolean }) => null;

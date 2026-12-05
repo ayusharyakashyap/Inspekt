@@ -184,7 +184,7 @@ export async function reportFinding(inspectionId: string, args: ReportFindingArg
   // No baseline record for this room/item → ask for stronger evidence now, while the worker is still there.
   const baseline = await baselineCandidates(insp, finding.room, finding.checklistCode).catch(() => null);
   const noBaseline = !!baseline && !baseline.candidates.some((c) => !finding.checklistCode || c.checklistCode === finding.checklistCode);
-  if (noBaseline) say += ` No ${v.knownCondition.toLowerCase()} covers this — take a wide shot and a close-up.`;
+  if (noBaseline) say += ` No ${v.knownCondition.toLowerCase()} covers this. Take a wide shot and a close-up.`;
   return { ok: true, known: false, finding_id: finding.id, ref: finding.ref, checklist_code: finding.checklistCode, capture: "requested", baseline: baseline ? (noBaseline ? "none" : "available") : null, say };
 }
 
@@ -310,7 +310,7 @@ export async function decide(inspectionId: string, findingId: string, type: stri
   return { finding, already_decided: false, steer };
 }
 
-/** Costs are entered by Ops only — the AI never estimates them. */
+/** Costs are entered by Ops only, the AI never estimates them. */
 export async function setCost(inspectionId: string, findingId: string, args: { amount: number | null; note?: string; by?: string }) {
   const insp = await mustInspection(inspectionId);
   const cost: CostEntry | null = args.amount == null ? null : { amount: args.amount, currency: insp.currency, note: args.note, by: args.by ?? insp.template.vocabulary.ops, at: now() };

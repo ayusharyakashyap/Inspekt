@@ -29,8 +29,8 @@ The backend no longer knows about BTOs, snags or SGD. Everything domain-specific
 | `trade` | `category` (id; label from `template.categories`) |
 | `severity` (enum) | `severity` (id; label + tone from `template.severities`) |
 | `estimated_rectification_sgd` | **removed**. The AI never estimates cost |
-| — | `cost: {amount, currency, note?, by, at} \| null`, **set by Ops only** |
-| — | `evidence: EvidenceItem[]`: every photo and clip, each with `sha256`, `bytes`, `uploadedBy`, `uploadedAt`. `photoKey` / `clipKey` still point to the latest file |
+| n/a | `cost: {amount, currency, note?, by, at} \| null`, **set by Ops only** |
+| n/a | `evidence: EvidenceItem[]`: every photo and clip, each with `sha256`, `bytes`, `uploadedBy`, `uploadedAt`. `photoKey` / `clipKey` still point to the latest file |
 | `assessMode: "gemini-4-neon"` | `assessMode: "gemini" \| "fast-fallback" \| "heuristic"` plus `assessModel` |
 
 Helpers in `web/src/lib/api.ts`: `severityOf(insp, id)`, `categoryOf(insp, id)`, `money(currency, n)`, `shortHash(sha)`. `sgd`, `TRADE_LABEL` and `CREW` are gone.
@@ -63,12 +63,12 @@ The placeholder `BaselinePanel` lives in `FindingCard.tsx`.
 
 | Route | Who can open it | Was |
 |---|---|---|
-| `/login` | **New.** Anyone. One-click demo personas | — |
+| `/login` | **New.** Anyone. One-click demo personas | n/a |
 | `/` | `admin` (Demo Judge). Studio: inspection picker plus 3 panes. `?inspection=<id>` | open, one unit |
 | `/ops` | `ops`, `admin`. Portfolio (own org only for ops) | single unit |
 | `/ops/:inspectionId` | `ops` of that org, `admin` | `/ops` |
-| `/jobs` | **New.** `worker`: their assigned inspections → `/walk/:token` | — |
-| `/me` | **New.** `client`: their inspections → `/client/:token` | — |
+| `/jobs` | **New.** `worker`: their assigned inspections → `/walk/:token` | n/a |
+| `/me` | **New.** `client`: their inspections → `/client/:token` | n/a |
 | `/walk/:token` | Magic link, no login. Field worker | same |
 | `/client/:token` | Magic link, no login. Client portal | `/unit/:token` (kept as alias) |
 
@@ -133,10 +133,10 @@ Every message now carries `inspectionId`.
 | `{type:"snag", snag}` | `{type:"finding", finding}` |
 | `{type:"unit", unit}` | `{type:"active_room", activeRoom}` |
 | `{type:"capture_request", snagId}` | `{type:"capture_request", findingId}` |
-| — | `{type:"inspection_status", status}` |
-| — | `{type:"concern", concern}`: **new**; upsert by `id`. Client/worker sockets get `triage: null` |
-| — | `{type:"comment", comment}`: **new**; append (dedupe by `id`) |
-| — | `{type:"signoff", signoffs, status}`: **new**; replace `inspection.signoffs` and `status` |
+| n/a | `{type:"inspection_status", status}` |
+| n/a | `{type:"concern", concern}`: **new**; upsert by `id`. Client/worker sockets get `triage: null` |
+| n/a | `{type:"comment", comment}`: **new**; append (dedupe by `id`) |
+| n/a | `{type:"signoff", signoffs, status}`: **new**; replace `inspection.signoffs` and `status` |
 | `check`, `event`, `report`, `telemetry`, `steer`, `sim_utterance`, `reset` | unchanged |
 
 Telemetry metric `neonVision` was renamed to `vision`.

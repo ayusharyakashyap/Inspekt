@@ -10,6 +10,7 @@ import { ctx, withTimeout } from "../ctx.js";
 import { config } from "../config.js";
 import type { Concern, ConcernTriage, Finding, Inspection } from "../types.js";
 import { matchChecklist, matchKnown } from "./findingEngine.js";
+import { noDash, NO_DASH_RULE } from "../text.js";
 
 const now = () => new Date().toISOString();
 const STOP = new Set("the a an is it its was were has have had my our this that there in on at of to and or but not with after before since for from very still also just been be are".split(" "));
@@ -64,12 +65,13 @@ Checklist codes: ${t.checklist.map((x) => `${x.code} ${x.title}`).join("; ")}
 Severities: ${t.severities.map((s) => `${s.id} (${s.description})`).join("; ")}
 
 kind:
-- "duplicate": the same issue is already an existing ${v.finding.toLowerCase()} — related_ref = its ref.
-- "known_condition": it matches a ${v.knownCondition.toLowerCase()} — related_ref = its id.
-- "new_issue": a physical issue not yet recorded — suggest severity, category, checklist_code.
+- "duplicate": the same issue is already an existing ${v.finding.toLowerCase()}; related_ref = its ref.
+- "known_condition": it matches a ${v.knownCondition.toLowerCase()}; related_ref = its id.
+- "new_issue": a physical issue not yet recorded; suggest severity, category, checklist_code.
 - "question": no physical issue, just a question.
 suggested_reply: polite, factual, 2-3 sentences, addressed to the ${v.client.toLowerCase()}. Acknowledge, say what is on record (cite the ref) and that ${v.ops} will review.
-NEVER promise a repair, admit or assign liability, or mention costs or amounts — those are Ops decisions.`;
+NEVER promise a repair, admit or assign liability, or mention costs or amounts: those are Ops decisions.
+${NO_DASH_RULE}`;
 }
 
 async function callModel(insp: Inspection, c: Concern, findings: Finding[]) {
@@ -157,6 +159,7 @@ export async function triageConcern(insp: Inspection, c: Concern): Promise<Conce
       raw = heuristic(insp, c, findings);
     }
   } else raw = heuristic(insp, c, findings);
+  raw = noDash(raw);
   const s = sanitize(insp, raw, findings);
   return {
     kind: s.kind,

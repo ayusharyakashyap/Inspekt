@@ -31,7 +31,7 @@ ctx.setStores(stores);
 
 function sampleFile(name: string) {
   for (const p of [path.join(WEB_DIST, "samples", name), path.join(ROOT, "web/public/samples", name)]) if (fs.existsSync(p)) return p;
-  throw new Error(`sample ${name} missing — run npm run build:samples`);
+  throw new Error(`sample ${name} missing, run npm run build:samples`);
 }
 
 /* --------------------------------- seeding --------------------------------- */
@@ -211,7 +211,7 @@ app.get("/api/me/inspections", async (c) => {
 
 /* ---- portfolio ---- */
 
-/** Orgs with their templates and inspection summaries — admin sees every org, everyone else only their own. */
+/** Orgs with their templates and inspection summaries, admin sees every org, everyone else only their own. */
 app.get("/api/orgs", async (c) => {
   const user = await requireUser(c);
   const [orgs, templates, inspections] = await Promise.all([ctx.data.listOrgs(), ctx.data.listTemplates(), ctx.data.listInspections()]);
@@ -397,7 +397,7 @@ app.post("/api/t/:token/quick-snap", async (c) => {
   const photo = await fileFrom(form.get("photo"));
   if (!photo) return c.json({ ok: false, error: "photo required" }, 400);
   const clip = await fileFrom(form.get("clip"));
-  const description = String(form.get("transcript") || "Quick Snap — flagged by worker");
+  const description = String(form.get("transcript") || "Photo taken by the inspector");
   const rep = await engine.reportFinding(r.inspection.id, { description, room: (form.get("room") as string) || null, source: "quick_snap", requestCapture: false });
   if (rep.known || !rep.finding_id) return c.json({ ...rep });
   const finding = await engine.attachEvidence(r.inspection.id, rep.finding_id, photo, clip, { by: r.inspection.parties.worker });
@@ -410,7 +410,7 @@ app.post("/api/t/:token/record", async (c) => {
   return c.json({ ok: true, report: await startRecord(r.inspection.id, "") });
 });
 
-/* ---- demo helpers (judge studio) — admin, or ops of the inspection's org ---- */
+/* ---- demo helpers (judge studio), admin, or ops of the inspection's org ---- */
 
 async function requireDemo(c: Parameters<typeof requireUser>[0], inspectionId?: string) {
   if (!config.demoMode) throw new HttpError(404, "demo mode off");
@@ -470,7 +470,7 @@ app.post("/api/demo/:inspectionId/simulate/:scenario", async (c) => {
   } else {
     const r = await engine.reportFinding(id, { description: s.say, room: s.room, checklist_code: s.checklistCode ?? null, source: "simulation", requestCapture: false }, "simulation");
     result.push(r);
-    say("model", s.sample && !r.known ? `Hold on — I see it. ${r.say}` : r.say);
+    say("model", s.sample && !r.known ? `Hold on, I see it. ${r.say}` : r.say);
     if (!r.known && r.finding_id && s.sample) {
       await engine.attachEvidence(id, r.finding_id, { data: fs.readFileSync(sampleFile(s.sample.file)), contentType: "image/jpeg" }, null, { bboxHint: s.sample.bbox, by: "simulation" });
     }

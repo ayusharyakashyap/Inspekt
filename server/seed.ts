@@ -2,9 +2,9 @@
  * Demo tenants. Everything domain-specific (BTO/CONQUAS, tenancy, moving) lives here as template data;
  * the engine, Gemini prompts and reports are generic and read from these templates.
  *
- *   Apex Studio & Builders (renovation contractor) — renovation handover (the original BTO walkthrough)
- *   Keystone Realty (property agency)              — pre-handover (new condo), tenant move-in → move-out
- *   SwiftMove (movers & packers)                   — pre-pack survey → unpack check
+ *   Apex Studio & Builders (renovation contractor), renovation handover (the original BTO walkthrough)
+ *   Keystone Realty (property agency), pre-handover (new condo), tenant move-in → move-out
+ *   SwiftMove (movers & packers), pre-pack survey → unpack check
  */
 import type {
   BBox, CategoryDef, Check, ChecklistItem, Finding, Inspection, InspectionTemplate, KnownCondition,
@@ -54,7 +54,7 @@ export const USERS: User[] = [
 
 const BUILD_SEVERITIES: SeverityDef[] = [
   { id: "CRITICAL", label: "Critical", description: "Safety, water ingress or electrical risk", slaDays: 1, tone: "critical" },
-  { id: "MAJOR", label: "Major", description: "Out of tolerance — functional or wet-works", slaDays: 3, tone: "major" },
+  { id: "MAJOR", label: "Major", description: "Out of tolerance: functional or wet-works", slaDays: 3, tone: "major" },
   { id: "MINOR", label: "Minor", description: "Visible workmanship defect", slaDays: 7, tone: "minor" },
   { id: "COSMETIC", label: "Cosmetic", description: "Finish only", slaDays: 14, tone: "cosmetic" },
 ];
@@ -122,17 +122,17 @@ const renovationHandover: InspectionTemplate = {
   severities: BUILD_SEVERITIES,
   categories: TRADES,
   resolutions: [
-    { id: "FIX_ON_SITE", label: "Fix On-Site Now", speak: "Ops says fix on-site now for {ref}, {title}. {crew}", tone: "go", withCrew: true, closes: true },
-    { id: "ACCEPT_DLP", label: "Accept into 7-Day DLP", speak: "Ops accepted {ref}, {title}, into the 7-day DLP list. Carry on.", tone: "neutral" },
-    { id: "REQUEST_CLOSEUP", label: "Request Spirit-Level / Close-Up", speak: "Ops needs a spirit-level close-up on {ref}, {title}. Point the camera closer and say snap.", tone: "warn", requestsCapture: true },
+    { id: "FIX_ON_SITE", label: "Fix On-Site", speak: "Ops says fix on-site now for {ref}, {title}. {crew}", tone: "go", withCrew: true, closes: true },
+    { id: "ACCEPT_DLP", label: "7-Day DLP", speak: "Ops accepted {ref}, {title}, into the 7-day DLP list. Carry on.", tone: "neutral" },
+    { id: "REQUEST_CLOSEUP", label: "Request Close-Up", speak: "Ops needs a spirit-level close-up on {ref}, {title}. Point the camera closer and say snap.", tone: "warn", requestsCapture: true },
   ],
   rooms: ROOMS_4RM,
   checklist: [
     { code: "K-01", room: "Kitchen", title: "Blum soft-close cabinet hinges", standard: "Door alignment ≤2.0mm; soft-close engages on every door", reference: "BCA CONQUAS 9th Ed §4.3 Joinery", category: "CARPENTRY", keywords: ["hinge", "cabinet", "door align", "soft close", "soft-close", "drawer"], fallback: { severity: "MINOR", finding: "door misalignment exceeds ≤2.0mm tolerance" } },
-    { code: "K-02", room: "Kitchen", title: "Sintered quartz backsplash & countertop", standard: "Joint gap ≤1.5mm, 0mm lippage, continuous silicone seal", reference: "BCA CONQUAS 9th Ed §4.1 Internal Finishes – Joints", category: "WET_WORKS_TILING", keywords: ["quartz", "backsplash", "countertop", "counter top", "silicone", "sintered", "joint gap"], fallback: { severity: "MAJOR", finding: "joint gap ~4.0mm exceeds 1.5mm max tolerance; silicone seal discontinuous" } },
-    { code: "K-03", room: "Kitchen / Bathrooms", title: "Homogeneous floor tiles", standard: "0 hollow sound on tapping rod; lippage ≤1.0mm", reference: "BCA CONQUAS 9th Ed §4.2 Floor – Hollowness & Lippage", category: "WET_WORKS_TILING", keywords: ["tile", "hollow", "lippage", "tapping", "floor"], fallback: { severity: "MAJOR", finding: "hollow sound on tapping rod (0 permitted); chipped arris" } },
+    { code: "K-02", room: "Kitchen", title: "Sintered quartz backsplash & countertop", standard: "Joint gap ≤1.5mm, 0mm lippage, continuous silicone seal", reference: "BCA CONQUAS 9th Ed §4.1 Internal Finishes, Joints", category: "WET_WORKS_TILING", keywords: ["quartz", "backsplash", "countertop", "counter top", "silicone", "sintered", "joint gap"], fallback: { severity: "MAJOR", finding: "joint gap ~4.0mm exceeds 1.5mm max tolerance; silicone seal discontinuous" } },
+    { code: "K-03", room: "Kitchen / Bathrooms", title: "Homogeneous floor tiles", standard: "0 hollow sound on tapping rod; lippage ≤1.0mm", reference: "BCA CONQUAS 9th Ed §4.2 Floor, Hollowness & Lippage", category: "WET_WORKS_TILING", keywords: ["tile", "hollow", "lippage", "tapping", "floor"], fallback: { severity: "MAJOR", finding: "hollow sound on tapping rod (0 permitted); chipped arris" } },
     { code: "MB-01", room: "Master Bathroom", title: "Frameless shower screen", standard: "Watertight perimeter seal; tempered stamp visible", reference: "BCA CONQUAS 9th Ed §4.5 Water-tightness", category: "PLUMBING_SANITARY", keywords: ["shower", "screen", "glass", "seal", "leak", "tempered"], fallback: { severity: "CRITICAL", finding: "perimeter seal not watertight" } },
-    { code: "MBR-01", room: "Master Bedroom", title: "Full-height walnut laminate wardrobe (WLG-402)", standard: "Scratch/peel-free at 1.5m daylight check; edge-banding continuous", reference: "BCA CONQUAS 9th Ed §4.3 Joinery – Finishes", category: "CARPENTRY", keywords: ["wardrobe", "laminate", "edge banding", "edge-banding", "walnut", "peel"], fallback: { severity: "MINOR", finding: "edge-banding delaminating, visible at 1.5m daylight check" } },
+    { code: "MBR-01", room: "Master Bedroom", title: "Full-height walnut laminate wardrobe (WLG-402)", standard: "Scratch/peel-free at 1.5m daylight check; edge-banding continuous", reference: "BCA CONQUAS 9th Ed §4.3 Joinery, Finishes", category: "CARPENTRY", keywords: ["wardrobe", "laminate", "edge banding", "edge-banding", "walnut", "peel"], fallback: { severity: "MINOR", finding: "edge-banding delaminating, visible at 1.5m daylight check" } },
     { code: "EL-01", room: "All rooms", title: "13A switched socket outlets", standard: "Polarity & earth loop tested; faceplate flush", reference: "BCA CONQUAS 9th Ed §4.6 M&E Fittings", category: "ELECTRICAL", keywords: ["socket", "power point", "outlet", "polarity", "earth", "switch", "13a"], fallback: { severity: "CRITICAL", finding: "socket outlet failed polarity / earth loop test" } },
   ],
   assessorBrief: "You are a BCA CONQUAS-accredited defect assessor for a Singapore HDB BTO renovation handover. Judge each defect against the renovation quotation line items and their BCA CONQUAS tolerances.",
@@ -205,7 +205,7 @@ const tenancy = (type: "move_in" | "move_out"): InspectionTemplate => ({
     type === "move_in"
       ? "You are a Singapore property agent recording the condition of a rental unit at tenant move-in. Describe each condition precisely so it can be compared at move-out."
       : "You are a Singapore property agent doing a tenant move-out inspection. Judge whether each issue is tenant damage, fair wear and tear for the tenancy length, or a pre-existing condition from the move-in record.",
-  liveBrief: "Concise, neutral and factual — the tenant may be present.",
+  liveBrief: "Concise, neutral and factual, the tenant may be present.",
   baselineType: type === "move_out" ? "move_in" : undefined,
 });
 
@@ -247,7 +247,7 @@ const movers = (type: "pre_pack" | "unpack"): InspectionTemplate => ({
     type === "pre_pack"
       ? [
           { id: "NOTE_PRE_EXISTING", label: "Note as Pre-Existing", speak: "Coordinator recorded {ref} as pre-existing. Carry on.", tone: "neutral", closes: true },
-          { id: "EXTRA_PROTECTION", label: "Pack with Extra Protection", speak: "Coordinator says pack {title} with extra protection — double wrap and corner guards.", tone: "go", closes: true },
+          { id: "EXTRA_PROTECTION", label: "Pack with Extra Protection", speak: "Coordinator says pack {title} with extra protection, with double wrap and corner guards.", tone: "go", closes: true },
           { id: "REQUEST_CLOSEUP", label: "Request Close-Up", speak: "Coordinator needs a close-up on {ref}. Point the camera closer and say snap.", tone: "warn", requestsCapture: true },
         ]
       : [
@@ -308,7 +308,7 @@ const SEED_INSPECTIONS: SeedInspection[] = [
     title: "Renovation handover · #14-22", worker: "Aryan (Owner's Rep)", status: "in_progress", scheduledFor: NOW(),
     contractValue: 68500, tokens: { worker: "aryan-88b1422", client: "weijie-priya-88b1422" }, assigned: { workers: ["apex-aryan"], clients: ["apex-weijie"] },
     waivers: [
-      { id: "W-01", room: "Living & Dining", text: "Dining pendant light wire capped — owner's chandelier arriving Dec 12.", keywords: ["pendant", "light", "wire", "capped", "chandelier", "lighting point"], signedOff: "Nov 30" },
+      { id: "W-01", room: "Living & Dining", text: "Dining pendant light wire capped. Owner's chandelier arriving Dec 12.", keywords: ["pendant", "light", "wire", "capped", "chandelier", "lighting point"], signedOff: "Nov 30" },
       { id: "W-02", room: "Master Bathroom", text: "Natural Carrara vanity veining variation signed off Nov 28.", keywords: ["carrara", "vanity", "vein", "veining", "marble"], signedOff: "Nov 28" },
       { id: "W-03", room: "Bedroom 2", text: "Existing HDB window handle scratch (HDB BSC responsibility, not Main-Con).", keywords: ["window", "handle", "scratch"], signedOff: "Nov 25" },
     ],
@@ -486,7 +486,7 @@ export interface DemoScenario {
 
 export const DEMO_SCENARIOS: Record<string, DemoScenario[]> = {
   "skyterrace-88b-14-22": [
-    { id: "pass_kitchen", label: "Pass: Kitchen hinges & sockets", tone: "pass", room: "Kitchen", say: "Soft-close cabinet hinges flush, power sockets tested okay.", checks: [{ item: "Soft-close cabinet hinges flush, door alignment within 2mm", code: "K-01" }, { item: "13A power sockets tested — polarity & earth loop OK", code: "EL-01" }] },
+    { id: "pass_kitchen", label: "Pass: Kitchen hinges & sockets", tone: "pass", room: "Kitchen", say: "Soft-close cabinet hinges flush, power sockets tested okay.", checks: [{ item: "Soft-close cabinet hinges flush, door alignment within 2mm", code: "K-01" }, { item: "13A power sockets tested, polarity & earth loop OK", code: "EL-01" }] },
     { id: "waived_pendant", label: "Waived: capped pendant light", tone: "known", room: "Living & Dining", say: "Dining pendant light wire is just capped, no fitting." },
     { id: "quartz_gap", label: "Snag: 4mm quartz gap + photo", tone: "finding", room: "Kitchen", say: "There's a dark gap along the quartz backsplash silicone line, looks like four millimetres.", checklistCode: "K-02", sample: { file: "quartz-gap.jpg", bbox: { ymin: 445, xmin: 120, ymax: 545, xmax: 860 } } },
     { id: "hollow_tile", label: "Snag: hollow bathroom tile + photo", tone: "finding", room: "Master Bathroom", say: "Tapping rod sounds hollow on this floor tile, corner is chipped, I've marked it with tape.", checklistCode: "K-03", sample: { file: "hollow-tile.jpg", bbox: { ymin: 300, xmin: 330, ymax: 700, xmax: 690 } } },
@@ -508,7 +508,7 @@ export const DEMO_SCENARIOS: Record<string, DemoScenario[]> = {
     { id: "concern_tile", label: "Tenant: \"tile chip was there at move-in\"", tone: "concern", room: "Master Bathroom", say: "The chipped bathroom floor tile was already there when I moved in, it's on the move-in report." },
   ],
   "tan-unpack": [
-    { id: "pass_tv", label: "Pass: TV unwrapped OK", tone: "pass", room: "Living Room", say: "TV unwrapped, screen clean, powers on.", checks: [{ item: "OLED TV unwrapped — screen intact, powers on", code: "LV-02" }] },
+    { id: "pass_tv", label: "Pass: TV unwrapped OK", tone: "pass", room: "Living Room", say: "TV unwrapped, screen clean, powers on.", checks: [{ item: "OLED TV unwrapped, screen intact, powers on", code: "LV-02" }] },
     { id: "known_chair", label: "Pre-existing: chair #4 scratch", tone: "known", room: "Dining", say: "Dining chair four has a scratch on the back leg." },
     { id: "sideboard_peel", label: "New damage: sideboard peel (pre-pack said OK)", tone: "finding", room: "Living Room", say: "Walnut sideboard edge-banding is lifting near the handle, wasn't like that before.", checklistCode: "LV-01", sample: { file: "laminate-peel.jpg", bbox: { ymin: 360, xmin: 520, ymax: 760, xmax: 660 } } },
     { id: "lobby_scuff", label: "No baseline: wall scuffed during move", tone: "finding", room: "Living Room", say: "Scuff marks and a dent on the wall by the entrance door.", checklistCode: "PR-01", sample: { file: "wall-scuff.jpg", bbox: { ymin: 450, xmin: 230, ymax: 650, xmax: 680 } } },

@@ -1,5 +1,5 @@
 /**
- * "Ask anything" for Ops — Gemini with typed query tools over one inspection.
+ * "Ask anything" for Ops, Gemini with typed query tools over one inspection.
  * The model has no raw DB access, only these four tools. Tool enums come from the inspection's template.
  * Without a key, a deterministic router answers the same questions with the same tools (labelled "local-router").
  */
@@ -8,6 +8,7 @@ import { ctx, withTimeout } from "../ctx.js";
 import { config } from "../config.js";
 import type { Finding, Inspection } from "../types.js";
 import { mustInspection } from "./findingEngine.js";
+import { noDash, NO_DASH_RULE } from "../text.js";
 
 function declFor(insp: Inspection): FunctionDeclaration[] {
   const t = insp.template;
@@ -149,14 +150,14 @@ export async function askInspection(inspectionId: string, question: string) {
           config: {
             temperature: 0.1,
             tools: [{ functionDeclarations: declFor(insp) }],
-            systemInstruction: `You are the ${v.ops} assistant for ${insp.parties.ops} on "${insp.title}" (${insp.template.name}). Answer in 1–4 crisp lines using ONLY data from the tools. Use refs like ${v.findingPrefix}-001. Only quote costs that Ops entered (summarize_costs); never estimate costs yourself. Today is ${new Date().toDateString()}.`,
+            systemInstruction: `You are the ${v.ops} assistant for ${insp.parties.ops} on "${insp.title}" (${insp.template.name}). Answer in 1 to 4 crisp lines using ONLY data from the tools. Use refs like ${v.findingPrefix}-001. Only quote costs that Ops entered (summarize_costs); never estimate costs yourself. Today is ${new Date().toDateString()}. ${NO_DASH_RULE}`,
           },
         }),
         20_000,
         "ops assistant",
       );
       const fcs = res.functionCalls ?? [];
-      if (!fcs.length) return { mode: "gemini" as const, model: config.opsModel, answer: res.text ?? "", calls };
+      if (!fcs.length) return { mode: "gemini" as const, model: config.opsModel, answer: noDash(res.text ?? ""), calls };
       contents.push(res.candidates?.[0]?.content ?? { role: "model", parts: fcs.map((fc) => ({ functionCall: fc })) });
       const parts = [];
       for (const fc of fcs) {

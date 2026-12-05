@@ -52,8 +52,8 @@ export async function initStores(): Promise<Stores> {
     return s;
   } catch (e: any) {
     const msg = `GCP init failed: ${e?.message ?? e}`;
-    if (mode === "gcp") console.error(`[store] ${msg} — STORAGE_MODE=gcp requested, falling back to local so the demo stays up`);
-    else console.warn(`[store] ${msg} — using local fallback`);
+    if (mode === "gcp") console.error(`[store] ${msg}, STORAGE_MODE=gcp requested, falling back to local so the demo stays up`);
+    else console.warn(`[store] ${msg}, using local fallback`);
     return local(msg);
   }
 }

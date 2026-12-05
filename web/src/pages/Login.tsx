@@ -1,19 +1,19 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Loader2, HardHat, LayoutDashboard, Home, Crown } from "lucide-react";
+import { Loader2, HardHat, LayoutDashboard, Home, Columns3, ArrowRight } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import type { Personas, Role, User } from "../lib/types";
-import { Logo, Panel, cx } from "../components/ui";
+import { Logo, cx } from "../components/ui";
 
-const ROLE: Record<Role, { label: string; icon: any; tone: string; blurb: string }> = {
-  admin: { label: "Judge", icon: Crown, tone: "border-amber-300 bg-amber-50 text-amber-900", blurb: "Studio across every org" },
-  ops: { label: "Ops", icon: LayoutDashboard, tone: "border-slate-300 bg-slate-50 text-slate-900", blurb: "Monitor findings, decide, set costs" },
-  worker: { label: "Field", icon: HardHat, tone: "border-sky-300 bg-sky-50 text-sky-900", blurb: "Hands-free walkthrough" },
-  client: { label: "Client", icon: Home, tone: "border-emerald-300 bg-emerald-50 text-emerald-900", blurb: "See findings & records" },
+const ROLE: Record<Role, { label: string; icon: any; blurb: string }> = {
+  admin: { label: "Workspace", icon: Columns3, blurb: "All three views side by side, for every company" },
+  ops: { label: "Ops", icon: LayoutDashboard, blurb: "Review findings, decide, set costs" },
+  worker: { label: "Field", icon: HardHat, blurb: "Walk the unit hands-free" },
+  client: { label: "Client", icon: Home, blurb: "Follow progress and get the record" },
 };
 
-/** One-click demo accounts. Placeholder UI — keep the calls, restyle freely. */
+/** Demo sign-in: pick an account. Keeps the auth calls; one list per company. */
 export default function Login() {
   const { login } = useAuth();
   const nav = useNavigate();
@@ -28,51 +28,73 @@ export default function Login() {
 
   const go = async (u: User) => {
     setBusy(u.id);
+    setErr(null);
     try {
       const home = await login(u.id);
       const next = params.get("next");
       nav(next && next !== "/login" ? next : home, { replace: true });
     } catch (e: any) {
-      setErr(e.message);
+      setErr(`Couldn't sign in as ${u.name}: ${e.message}`);
       setBusy(null);
     }
   };
 
-  const Card = ({ u }: { u: User }) => {
+  const Row = ({ u, first }: { u: User; first: boolean }) => {
     const r = ROLE[u.role];
     return (
-      <button onClick={() => go(u)} disabled={!!busy} className={cx("flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition hover:shadow-sm active:scale-[0.99]", r.tone)}>
-        {busy === u.id ? <Loader2 className="h-5 w-5 animate-spin" /> : <r.icon className="h-5 w-5 shrink-0" />}
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[14px] font-semibold">{u.name}</div>
-          <div className="truncate font-mono text-[10.5px] opacity-70">{u.title}</div>
-        </div>
-        <span className="rounded-full bg-white/70 px-2 py-0.5 font-mono text-[10px]">{r.label}</span>
+      <button
+        onClick={() => go(u)}
+        disabled={!!busy}
+        className={cx("group flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[#fbfaf7] disabled:opacity-60", !first && "border-t border-line")}
+      >
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-band text-ink">
+          {busy === u.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <r.icon className="h-4 w-4" />}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold text-ink">{u.name}</span>
+          <span className="block truncate text-xs text-ink-2">{u.title}</span>
+        </span>
+        <span className="hidden text-xs text-ink-2 sm:block">{r.label}</span>
+        <ArrowRight className="h-4 w-4 text-ink-2 transition-transform group-hover:translate-x-0.5" />
       </button>
     );
   };
 
   return (
-    <div className="blueprint min-h-dvh">
-      <main className="mx-auto max-w-[1100px] space-y-5 p-6">
-        <div className="flex items-center justify-between">
-          <Logo />
-          <span className="font-mono text-[11px] text-slate-500">Demo login · pick who you are</span>
-        </div>
-        {err && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 font-mono text-[12px] text-red-700">{err}</div>}
-        {personas?.admin.map((u) => <Card key={u.id} u={u} />)}
-        <div className="grid gap-4 md:grid-cols-3">
+    <div className="min-h-dvh bg-canvas">
+      <main className="mx-auto max-w-[1040px] px-5 py-10">
+        <Logo />
+        <h1 className="mt-8 text-2xl font-semibold tracking-tight text-ink">Sign in</h1>
+        <p className="mt-1 max-w-[60ch] text-sm text-ink-2 [text-wrap:pretty]">
+          Choose an account to continue. Inspectors and clients can also open the link they were sent, which works without signing in and only shows their own inspection.
+        </p>
+        {err && <p role="alert" className="mt-4 text-sm text-crit-ink">{err}</p>}
+
+        {!personas && !err && (
+          <div className="mt-6 grid gap-4 md:grid-cols-3">
+            {[0, 1, 2].map((i) => <div key={i} className="skeleton h-48 rounded-xl" />)}
+          </div>
+        )}
+
+        {!!personas?.admin.length && (
+          <section className="mt-6">
+            <h2 className="mb-2 text-sm font-semibold text-ink">Demo workspace</h2>
+            <div className="overflow-hidden rounded-xl border border-line bg-surface md:max-w-[calc((100%-2rem)/3)]">
+              {personas.admin.map((u, i) => <Row key={u.id} u={u} first={i === 0} />)}
+            </div>
+          </section>
+        )}
+
+        <div className="mt-6 grid gap-6 md:grid-cols-3">
           {personas?.orgs.map((o) => (
-            <Panel key={o.id} title={o.name}>
-              <div className="space-y-2 p-3">
-                {o.users.map((u) => <Card key={u.id} u={u} />)}
+            <section key={o.id}>
+              <h2 className="mb-2 text-sm font-semibold text-ink">{o.name}</h2>
+              <div className="overflow-hidden rounded-xl border border-line bg-surface">
+                {o.users.map((u, i) => <Row key={u.id} u={u} first={i === 0} />)}
               </div>
-            </Panel>
+            </section>
           ))}
         </div>
-        <p className="font-mono text-[11px] text-slate-500">
-          Field workers and clients can also open magic links (/walk/…, /client/…) without logging in — each link is scoped to one inspection.
-        </p>
       </main>
     </div>
   );

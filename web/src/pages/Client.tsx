@@ -1,36 +1,59 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
-import { FileText, Loader2, Printer, Brain, Terminal, Calculator, FileCheck2, CornerDownRight, Info, CheckCircle2, ShieldCheck } from "lucide-react";
+import { FileText, Printer, CheckCircle2, ShieldCheck, Circle, Loader2, AlertTriangle, ExternalLink } from "lucide-react";
 import { useInspection } from "../lib/useInspection";
-import { api, isEmbed, mediaUrl, money, hhmmss } from "../lib/api";
-import type { Report } from "../lib/types";
+import { api, isEmbed, mediaUrl, money } from "../lib/api";
+import type { Finding, Inspection, Report } from "../lib/types";
 import { FindingCard } from "../components/FindingCard";
 import { ClientConcernCard, RaiseConcern } from "../components/Concerns";
 import { SignOffPanel } from "../components/SignOff";
-import { GeminiBadge, Logo, Panel, Pill, StorageBadge, cx } from "../components/ui";
+import { Button, LiveDot, Logo, Panel, Pill, cx } from "../components/ui";
 import { UserMenu } from "../components/UserMenu";
 
-const STEP_ICON: Record<string, any> = { reasoning: Brain, sandbox: Terminal, math: Calculator, report: FileCheck2, fallback: CornerDownRight, info: Info };
-const MODE_LABEL: Record<string, string> = {
-  "managed-agent": "Gemini Managed Agent · remote sandbox",
-  "gemini-synthesis": "Gemini synthesis (fallback)",
-  "deterministic-template": "Deterministic template (fallback)",
-};
+/** Same rule as the record (server/services/reportTemplate.ts): holdback = max(retention %, 1.5 × open Ops-entered cost). */
+function holdbackMath(insp: Inspection, findings: Finding[]) {
+  const t = insp.template;
+  if (!t.commercial || !insp.contractValue) return null;
+  const closing = new Set(t.resolutions.filter((r) => r.closes).map((r) => r.id));
+  const openCost = findings.filter((f) => !f.decision || !closing.has(f.decision.type)).reduce((a, f) => a + (f.cost?.amount ?? 0), 0);
+  const retention = Math.round((insp.contractValue * t.commercial.retentionPct) / 100);
+  const holdback = Math.max(retention, Math.round(openCost * 1.5));
+  return { value: insp.contractValue, pct: t.commercial.retentionPct, retention, openCost, holdback, releasable: insp.contractValue - holdback };
+}
 
-/** Client portal (/client/:token) — homeowner, tenant, buyer or moving customer, depending on the template. */
+/** Human milestones for the record, derived from the generator's step log. */
+function milestones(r: Report | undefined) {
+  const kinds = new Set(r?.steps.map((s) => s.kind));
+  const done = [kinds.size > 0, kinds.has("math"), r?.status === "completed"];
+  const labels = ["Compiling the findings and photos", "Calculating schedule and holdback", "Formatting the printable record"];
+  const current = r?.status === "running" ? done.findIndex((d) => !d) : -1;
+  return labels.map((label, i) => ({ label, state: done[i] ? "done" : i === current ? "active" : "todo" }) as const);
+}
+
+/** Client portal (/client/:token): homeowner, tenant, buyer or moving customer depending on the template. */
 export default function ClientPage() {
   const { token = "" } = useParams();
   const embed = isEmbed();
   const { state, connected } = useInspection(`/api/t/${token}/state`, `token=${encodeURIComponent(token)}`);
   const [starting, setStarting] = useState(false);
+  const money$ = useMemo(() => (state ? holdbackMath(state.inspection, state.findings) : null), [state]);
 
-  if (!state) return <div className="grid h-dvh place-items-center font-mono text-sm text-slate-400">{connected ? "Loading…" : "Connecting…"}</div>;
+  if (!state)
+    return (
+      <div className="mx-auto max-w-[1120px] space-y-4 p-5">
+        <div className="skeleton h-40 rounded-xl" />
+        <div className="skeleton h-64 rounded-xl" />
+      </div>
+    );
+
   const { inspection: insp, progress, findings, checks, baseline } = state;
   const t = insp.template;
   const v = t.vocabulary;
   const report: Report | undefined = state.reports[0];
   const thread = (id: string) => state.comments.filter((c) => c.threadId === id);
   const post = (threadId: string) => (text: string) => api(`/api/t/${token}/threads/${threadId}/comments`, { json: { text } });
+  const running = starting || report?.status === "running";
+  const steps = milestones(report);
 
   const generate = async () => {
     setStarting(true);
@@ -40,90 +63,149 @@ export default function ClientPage() {
       setStarting(false);
     }
   };
+  const printReport = () => {
+    if (!report?.htmlKey) return;
+    const w = window.open(mediaUrl(report.htmlKey));
+    w?.addEventListener("load", () => w.print());
+  };
 
   return (
-    <div className="blueprint min-h-dvh">
+    <div className="min-h-dvh bg-canvas">
       {!embed && (
-        <header className="border-b border-slate-200 bg-white/85 backdrop-blur">
-          <div className="mx-auto flex max-w-[1200px] flex-wrap items-center gap-3 px-5 py-3">
-            <Logo />
-            <div className="h-6 w-px bg-slate-200" />
-            <div className="text-[13px] font-semibold text-slate-900">{v.client} Portal</div>
-            <div className="ml-auto flex flex-wrap gap-2">
-              <GeminiBadge p={state.platform} />
-              <StorageBadge p={state.platform} />
+        <header className="border-b border-line bg-surface">
+          <div className="mx-auto flex h-14 max-w-[1120px] items-center gap-4 px-5">
+            <Logo small />
+            <span className="h-5 w-px bg-line" />
+            <span className="text-sm font-semibold text-ink">{t.name}</span>
+            <div className="ml-auto flex items-center gap-4">
+              <LiveDot connected={connected} />
               <UserMenu />
             </div>
           </div>
         </header>
       )}
-      <main className={cx("mx-auto max-w-[1200px] space-y-4", embed ? "p-3" : "p-5")}>
-        {/* hero */}
-        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <div className="grid gap-4 p-4 md:grid-cols-[1fr_auto]">
-            <div>
-              <div className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-slate-400">{t.name} · {insp.parties.client}</div>
-              <h1 className="mt-1 text-xl font-extrabold tracking-tight text-slate-900">{insp.property.name}</h1>
-              <div className="text-[13px] text-slate-600">{insp.property.address}</div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                <Pill>{v.worker} · {insp.parties.worker}</Pill>
-                <Pill>{v.ops} · {insp.parties.ops}</Pill>
-                {baseline && <Pill tone="sky">Compared against: {baseline.title}</Pill>}
-                {insp.activeRoom && <Pill tone="amber"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />Inspecting {insp.activeRoom}</Pill>}
+
+      <main className={cx("mx-auto max-w-[1120px] space-y-4", embed ? "p-3" : "px-5 py-6")}>
+        {/* Overview */}
+        <section className="rounded-xl border border-line bg-surface">
+          <div className="flex flex-wrap items-start gap-x-8 gap-y-4 p-5">
+            <div className="min-w-0 flex-1 basis-72">
+              <h1 className="text-2xl font-semibold tracking-tight text-ink [text-wrap:balance]">{insp.property.name}</h1>
+              <p className="mt-0.5 text-sm text-ink-2">{insp.property.address}</p>
+              <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+                <div className="flex gap-1.5">
+                  <dt className="text-ink-2">{v.worker}</dt>
+                  <dd className="text-ink">{insp.parties.worker}</dd>
+                </div>
+                <div className="flex gap-1.5">
+                  <dt className="text-ink-2">{v.ops}</dt>
+                  <dd className="text-ink">{insp.parties.ops}</dd>
+                </div>
+              </dl>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {insp.activeRoom && (
+                  <Pill tone="attn">
+                    <span className="h-1.5 w-1.5 rounded-full bg-attn-fill" /> Inspecting {insp.activeRoom} now
+                  </Pill>
+                )}
+                {baseline && <Pill>Compared with {baseline.title}</Pill>}
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-2 text-center md:w-[360px]">
-              <Stat k="Passed" v={progress.totals.checks} c="text-emerald-600" />
-              <Stat k={v.findings} v={progress.totals.findings} c="text-red-600" />
-              <Stat k="Pre-existing" v={progress.totals.known} c="text-slate-600" />
-            </div>
+            <dl className="grid grid-cols-3 gap-6">
+              {[
+                ["Passed", progress.totals.checks, "text-ok-ink"],
+                [`Open ${v.findings.toLowerCase()}`, progress.totals.open, progress.totals.open ? "text-crit-ink" : "text-ink"],
+                [`${v.knownCondition}s`, progress.totals.known, "text-ink"],
+              ].map(([k, val, c]) => (
+                <div key={k as string}>
+                  <dt className="text-xs text-ink-2">{k}</dt>
+                  <dd className={cx("num mt-0.5 text-2xl font-semibold", c as string)}>{val}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
-          {progress.totals.costTotal > 0 && (
-            <div className="border-t border-slate-200 bg-slate-50/70 px-4 py-2 font-mono text-[11px] text-slate-600">
-              Costs entered by {v.ops}: <b>{money(insp.currency, progress.totals.costTotal)}</b>
-              {progress.totals.uncosted ? ` · ${progress.totals.uncosted} item(s) not yet costed` : ""}
+
+          {money$ ? (
+            <div className="border-t border-line bg-band/60 px-5 py-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-sm font-semibold text-ink">Payment holdback</h2>
+                <p className="num text-xs text-ink-2">
+                  Contract {money(insp.currency, money$.value)} · {money$.pct}% retention {money(insp.currency, money$.retention)}
+                </p>
+              </div>
+              <HoldbackMeter m={money$} />
+              <dl className="num mt-3 grid grid-cols-3 gap-4 text-sm">
+                <div>
+                  <dt className="flex items-center gap-1.5 text-xs text-ink-2"><span className="h-2 w-2 rounded-sm bg-crit" /> Open rework</dt>
+                  <dd className="mt-0.5 font-semibold text-ink">{money(insp.currency, money$.openCost)}</dd>
+                </div>
+                <div>
+                  <dt className="flex items-center gap-1.5 text-xs text-ink-2"><span className="h-2 w-2 rounded-sm bg-attn-fill" /> Hold back</dt>
+                  <dd className="mt-0.5 font-semibold text-attn-ink">{money(insp.currency, money$.holdback)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-ink-2">Can be released</dt>
+                  <dd className="mt-0.5 font-semibold text-ok-ink">{money(insp.currency, money$.releasable)}</dd>
+                </div>
+              </dl>
+              {!!progress.totals.uncosted && <p className="mt-2 text-xs text-ink-2">{progress.totals.uncosted} {v.findings.toLowerCase()} haven't been costed by {v.ops} yet, so the holdback may rise.</p>}
             </div>
-          )}
+          ) : progress.totals.costTotal > 0 ? (
+            <p className="num border-t border-line bg-band/60 px-5 py-3 text-sm text-ink-2">
+              Rework costs entered by {v.ops}: <span className="font-semibold text-ink">{money(insp.currency, progress.totals.costTotal)}</span>
+            </p>
+          ) : null}
         </section>
 
-        {/* manifest */}
-        <Panel title="Live room-by-room progress" right={<span className="font-mono text-[10px] text-slate-400">{t.name} v{t.version}</span>}>
-          <div className="grid gap-px bg-slate-200 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Rooms */}
+        <Panel title="Room by room" className="overflow-hidden">
+          <ul className="-mb-px -mr-px grid sm:grid-cols-2 lg:grid-cols-3">
             {t.rooms.map((r) => {
-              const pr = progress.rooms.find((x) => x.room === r.name)!;
+              const pr = progress.rooms.find((x) => x.room === r.name);
               const passed = checks.filter((c) => c.room === r.name && c.status === "pass");
               const known = checks.filter((c) => c.room === r.name && c.status === "known_condition");
               const active = insp.activeRoom === r.name;
               return (
-                <div key={r.id} className={cx("bg-white p-3", active && "bg-amber-50/80")}>
-                  <div className="flex items-center justify-between">
-                    <div className="text-[13px] font-semibold text-slate-900">{r.name}</div>
-                    <span className="font-mono text-[10.5px] text-slate-500">{pr?.pct ?? 0}%</span>
+                <li key={r.id} className={cx("border-b border-r border-line bg-surface p-4", active && "bg-attn-tint")}>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-ink">{r.name}</h3>
+                    <span className="num text-xs text-ink-2">{pr?.pct ?? 0}% checked</span>
                   </div>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded bg-slate-100">
-                    <div className={cx("h-full transition-all duration-700", pr?.findings ? "bg-gradient-to-r from-emerald-500 to-red-500" : "bg-emerald-500")} style={{ width: `${pr?.pct ?? 0}%` }} />
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-band" role="progressbar" aria-valuenow={pr?.pct ?? 0} aria-valuemin={0} aria-valuemax={100} aria-label={`${r.name} progress`}>
+                    <div className={cx("h-full rounded-full transition-[width] duration-500", pr?.openFindings ? "bg-attn-fill" : "bg-ok")} style={{ width: `${pr?.pct ?? 0}%` }} />
                   </div>
-                  <div className="mt-1 font-mono text-[10px] text-slate-400">{r.checklistCodes.join(" · ")}</div>
-                  <ul className="mt-1.5 space-y-0.5">
+                  <ul className="mt-2.5 space-y-1 text-sm">
                     {passed.slice(-3).map((c) => (
-                      <li key={c.id} className="flex gap-1 text-[11px] text-emerald-700"><CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0" /><span className="line-clamp-1">{c.item}</span></li>
+                      <li key={c.id} className="flex gap-1.5 text-ink">
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-ok" />
+                        <span className="line-clamp-1">{c.item}</span>
+                      </li>
                     ))}
                     {known.map((c) => (
-                      <li key={c.id} className="flex gap-1 text-[11px] text-slate-500"><ShieldCheck className="mt-0.5 h-3 w-3 shrink-0" /><span className="line-clamp-1">{c.knownConditionId} pre-existing</span></li>
+                      <li key={c.id} className="flex gap-1.5 text-ink-2">
+                        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+                        <span className="line-clamp-1">{c.knownConditionId} already on record</span>
+                      </li>
                     ))}
-                    {pr?.findings ? <li className="text-[11px] font-semibold text-red-600">{pr.findings} {v.findings.toLowerCase()}</li> : null}
+                    {pr?.findings ? (
+                      <li className="flex gap-1.5 font-medium text-crit-ink">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                        {pr.findings} {pr.findings === 1 ? v.finding.toLowerCase() : v.findings.toLowerCase()} raised
+                      </li>
+                    ) : null}
+                    {!passed.length && !known.length && !pr?.findings && <li className="text-ink-2">Not inspected yet</li>}
                   </ul>
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
         </Panel>
 
-        {/* client concerns */}
-        <Panel title={`Your concerns`} right={<span className="font-mono text-[10px] text-slate-400">replies from {insp.parties.ops}</span>}>
+        {/* Concerns */}
+        <Panel title="Raise a concern" right={<span className="text-xs text-ink-2">{insp.parties.ops} will reply here</span>}>
           <RaiseConcern inspection={insp} endpoint={`/api/t/${token}/concerns`} />
           {state.concerns.length > 0 && (
-            <div className="space-y-2 border-t border-slate-200 p-4">
+            <div className="space-y-3 border-t border-line p-4">
               {[...state.concerns].reverse().map((c) => (
                 <ClientConcernCard key={c.id} c={c} comments={thread(c.id)} post={post(c.id)} />
               ))}
@@ -131,100 +213,104 @@ export default function ClientPage() {
           )}
         </Panel>
 
-        {/* sign-off */}
-        <Panel title="Sign-off">
-          <div className="p-4">
-            <SignOffPanel state={state} party="client" endpoint={`/api/t/${token}/signoff`} askName />
-          </div>
+        {/* Sign-off */}
+        <Panel title="Sign-off" padded>
+          <SignOffPanel state={state} party="client" endpoint={`/api/t/${token}/signoff`} askName />
         </Panel>
 
-        {/* handover pack */}
-        <Panel
-          title={v.reportTitle}
-          right={report?.mode ? <span className="font-mono text-[10px] text-slate-500">{MODE_LABEL[report.mode]}</span> : <span className="font-mono text-[10px] text-slate-400">Gemini Managed Agents</span>}
-        >
-          <div className="grid gap-4 p-4 md:grid-cols-[280px_1fr]">
-            <div className="space-y-2">
-              <button
-                onClick={generate}
-                disabled={starting || report?.status === "running"}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-[13px] font-bold text-white transition hover:bg-slate-800 disabled:opacity-60"
-              >
-                {starting || report?.status === "running" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4 text-amber-400" />}
-                Generate {v.reportTitle}
-              </button>
-              <p className="text-[11.5px] leading-relaxed text-slate-500">
-                Runs <span className="font-mono">{state.platform.managedAgent}</span> to write the narrative over the event log, with evidence SHA-256 fingerprints and Ops-entered figures, and saves a print-ready record to {state.platform.storageMode === "gcp" ? "Cloud Storage" : "local storage"}. Falls back to Gemini synthesis or a deterministic template.
+        {/* Record */}
+        <Panel title={v.reportTitle}>
+          <div className="grid gap-6 p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <div className="space-y-3">
+              <p className="text-sm leading-relaxed text-ink-2">
+                A print-ready record of every {v.finding.toLowerCase()} with its photo, the standard it breaks, who is fixing it and by when
+                {money$ ? ", plus the retention holdback and the amount that can be released" : ""}.
               </p>
-              {report?.status === "completed" && report.htmlKey && (
-                <div className="flex gap-2">
-                  <a href={mediaUrl(report.htmlKey)} target="_blank" className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-[12px] font-semibold text-emerald-800">
-                    <FileCheck2 className="h-4 w-4" /> Open report
-                  </a>
-                  <button
-                    onClick={() => {
-                      const w = window.open(mediaUrl(report.htmlKey));
-                      w?.addEventListener("load", () => w.print());
-                    }}
-                    className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-[12px] font-semibold text-slate-700"
-                  >
-                    <Printer className="h-4 w-4" /> PDF
-                  </button>
-                </div>
-              )}
-              {report?.summary && (
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <Stat k="Open items" v={report.summary.open} c="text-amber-600" small />
-                  <Stat k="Ops costs" v={money(report.summary.currency, report.summary.costTotal)} c="text-slate-800" small />
-                </div>
+              <div className="flex flex-wrap gap-2">
+                {report?.status === "completed" && report.htmlKey ? (
+                  <>
+                    <a href={mediaUrl(report.htmlKey)} target="_blank" className="inline-flex h-9 items-center gap-2 rounded-lg bg-ink px-3.5 text-sm font-medium text-white hover:bg-[#2a2a2e]">
+                      <ExternalLink className="h-4 w-4" /> View record
+                    </a>
+                    <Button onClick={printReport}>
+                      <Printer className="h-4 w-4" /> Print / Save PDF
+                    </Button>
+                    <Button variant="ghost" loading={running} onClick={generate}>
+                      Regenerate
+                    </Button>
+                  </>
+                ) : (
+                  <Button variant="primary" loading={running} onClick={generate}>
+                    {!running && <FileText className="h-4 w-4" />} {running ? "Preparing record…" : "Generate record"}
+                  </Button>
+                )}
+              </div>
+              {report?.status === "completed" && report.summary?.holdback != null && (
+                <dl className="num flex gap-6 pt-1 text-sm">
+                  <div>
+                    <dt className="text-xs text-ink-2">Hold back</dt>
+                    <dd className="font-semibold text-attn-ink">{money(report.summary.currency, report.summary.holdback)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-ink-2">Releasable</dt>
+                    <dd className="font-semibold text-ok-ink">{money(report.summary.currency, report.summary.releasable)}</dd>
+                  </div>
+                </dl>
               )}
             </div>
-            <div className="min-h-[120px] rounded-lg border border-slate-200 bg-slate-950 p-3 font-mono text-[11px] text-slate-300">
-              {!report && <div className="text-slate-500">Steps timeline appears here: Reasoning → Remote Sandbox → Deterministic schedule → Final record.</div>}
-              <ol className="space-y-1.5">
-                {report?.steps.map((s) => {
-                  const Icon = STEP_ICON[s.kind] ?? Info;
-                  return (
-                    <li key={s.id} className="ticker-row grid grid-cols-[auto_1fr_auto] gap-2">
-                      <Icon className={cx("mt-0.5 h-3.5 w-3.5", s.kind === "fallback" ? "text-amber-400" : s.kind === "report" ? "text-emerald-400" : "text-sky-400")} />
-                      <div className="min-w-0">
-                        <div className="text-slate-100">{s.title}</div>
-                        {s.detail && <div className="line-clamp-3 whitespace-pre-wrap break-words text-slate-500">{s.detail}</div>}
-                      </div>
-                      <span className="text-slate-600">{hhmmss(s.at)}</span>
+
+            <div>
+              {report?.status === "failed" ? (
+                <p className="flex items-start gap-2 rounded-lg border border-[#f3c9c4] bg-crit-tint px-3 py-2.5 text-sm text-crit-ink">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> The record couldn't be generated. Try again in a moment.
+                </p>
+              ) : (
+                <ol className="space-y-3" aria-live="polite">
+                  {steps.map((s) => (
+                    <li key={s.label} className="flex items-center gap-3 text-sm">
+                      {s.state === "done" ? (
+                        <CheckCircle2 className="h-5 w-5 shrink-0 text-ok" />
+                      ) : s.state === "active" ? (
+                        <Loader2 className="h-5 w-5 shrink-0 animate-spin text-attn" />
+                      ) : (
+                        <Circle className="h-5 w-5 shrink-0 text-line-strong" />
+                      )}
+                      <span className={s.state === "todo" ? "text-ink-2" : "text-ink"}>{s.label}</span>
                     </li>
-                  );
-                })}
-                {report?.status === "running" && (
-                  <li className="flex items-center gap-2 text-amber-300">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> working…
-                  </li>
-                )}
-              </ol>
+                  ))}
+                </ol>
+              )}
             </div>
           </div>
         </Panel>
 
-        {/* snags */}
-        <div>
-          <h2 className="mb-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">Live {v.findings.toLowerCase()} register</h2>
+        {/* Findings */}
+        <section>
+          <h2 className="mb-2 text-lg font-semibold text-ink">{v.findings}</h2>
           <div className="space-y-3">
             {[...findings].reverse().map((f) => (
               <FindingCard key={f.id} finding={f} inspection={insp} mode="client" comments={thread(f.id)} postComment={post(f.id)} />
             ))}
-            {!findings.length && <div className="rounded-xl border border-dashed border-slate-300 bg-white/70 p-8 text-center font-mono text-[12px] text-slate-400">Nothing recorded yet.</div>}
+            {!findings.length && (
+              <p className="rounded-xl border border-dashed border-line-strong bg-surface px-6 py-8 text-center text-sm text-ink-2">
+                No {v.findings.toLowerCase()} so far. Anything the {v.worker.toLowerCase()} flags will appear here with its photo.
+              </p>
+            )}
           </div>
-        </div>
+        </section>
       </main>
     </div>
   );
 }
 
-function Stat({ k, v, c, small }: { k: string; v: any; c: string; small?: boolean }) {
+function HoldbackMeter({ m }: { m: NonNullable<ReturnType<typeof holdbackMath>> }) {
+  const max = Math.max(m.holdback, m.retention * 1.6, 1);
+  const pct = (n: number) => `${Math.min(100, (n / max) * 100)}%`;
   return (
-    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
-      <div className="font-mono text-[10px] uppercase tracking-wider text-slate-400">{k}</div>
-      <div className={cx("font-bold", small ? "text-base" : "text-2xl", c)}>{v}</div>
+    <div className="relative mt-3 h-3 overflow-hidden rounded-full bg-surface ring-1 ring-line" aria-hidden>
+      <div className="absolute inset-y-0 left-0 rounded-full bg-attn-fill/80 transition-[width] duration-500" style={{ width: pct(m.holdback) }} />
+      <div className="absolute inset-y-0 left-0 rounded-full bg-crit transition-[width] duration-500" style={{ width: pct(m.openCost) }} />
+      <div className="absolute inset-y-0 w-0.5 bg-ink" style={{ left: pct(m.retention) }} title={`${m.pct}% retention`} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 // Mirrors server/types.ts (kept separate so the SPA bundle has no server imports).
-// Domain vocabulary (rooms, severities, categories, resolutions, labels) comes from `inspection.template` — never hardcode it.
+// Domain vocabulary (rooms, severities, categories, resolutions, labels) comes from `inspection.template`, never hardcode it.
 
 export type InspectionType = "renovation_handover" | "pre_handover" | "move_in" | "move_out" | "pre_pack" | "unpack";
 export type Tone = "critical" | "major" | "minor" | "cosmetic";

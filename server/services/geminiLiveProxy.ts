@@ -1,5 +1,5 @@
 /**
- * /ws/live — the field worker's earbuds.
+ * /ws/live, the field worker's earbuds.
  * Browser streams 16kHz PCM (+ 1 FPS JPEG when Live Eyes is on) → this proxy → GEMINI_LIVE_MODEL
  * (proactiveAudio + proactiveVideo). Tools and system prompt are generated from the inspection's template;
  * tool calls run against the same findingEngine as every other surface.
@@ -15,6 +15,7 @@ import { telemetry, timer } from "../telemetry.js";
 import { steering, type SidebandTarget } from "./steering.js";
 import * as engine from "./findingEngine.js";
 import type { Inspection } from "../types.js";
+import { noDash, NO_DASH_RULE } from "../text.js";
 
 function toolsFor(insp: Inspection): FunctionDeclaration[] {
   const v = insp.template.vocabulary;
@@ -74,13 +75,14 @@ ${t.liveBrief} Be terse: 1–2 short sentences, no filler.
 Rooms: ${t.rooms.map((r) => r.name).join(", ")}.
 Checklist: ${t.checklist.map((c) => `${c.code} ${c.title} (${c.standard})`).join("; ")}.
 Known pre-existing conditions (${v.knownCondition}): ${insp.knownConditions.map((k) => `${k.id} [${k.room}] ${k.text}`).join("; ") || "none"}.
+${NO_DASH_RULE}
 Rules:
 - Naming/entering a room → set_active_room.
 - A passing item → log_check, then say only "Logged."
 - A suspected ${f} → report_finding. If the result says known, say its 'say' text. If a ${f} opened, say the 'say' text briefly.
 - "Snap this" / "Look at this" → capture_evidence_frame.${insp.baselineInspectionId ? `
 - This inspection is compared against an earlier one. Never say who is liable; the comparison and decision happen on the Ops side.` : ""}
-- You may receive 1 FPS camera frames. If you clearly see a ${f} (gap, chip, crack, dent, scratch, stain, peeling, leak, missing part), speak up proactively ("Hold on — I see …") and call report_finding with seen_on_camera=true. Do not comment on ordinary frames.
+- You may receive 1 FPS camera frames. If you clearly see a ${f} (gap, chip, crack, dent, scratch, stain, peeling, leak, missing part), speak up proactively ("Hold on, I see …") and call report_finding with seen_on_camera=true. Do not comment on ordinary frames.
 - Never mention or estimate costs or prices.
 - Ignore background chatter that is not addressed to you.
 - Never claim something was logged unless the tool result says ok.
@@ -125,7 +127,7 @@ export async function localIntent(inspectionId: string, text: string) {
     return { tool: "log_check", result: r, say: r.ok ? "Logged." : r.error };
   }
   await engine.logEvent(inspectionId, "utterance_unparsed", "worker", insp.activeRoom, { text: t }, "needs_review");
-  return { tool: null, result: null, say: "Didn't catch a check or an issue — noted for review." };
+  return { tool: null, result: null, say: "Didn't catch a check or an issue. Noted for review." };
 }
 
 /* ------------------------------ live session ------------------------------ */
@@ -156,7 +158,7 @@ export class LiveInspectorSession implements SidebandTarget {
 
   private async connect() {
     const ai = ctx.ai;
-    if (!ai) return this.degrade("GEMINI_API_KEY not configured — local intent engine + browser speech");
+    if (!ai) return this.degrade("GEMINI_API_KEY not configured, local intent engine + browser speech");
     const insp = await engine.mustInspection(this.inspectionId);
     this.mode = "connecting";
     this.send({ type: "status", mode: "connecting", model: config.liveModel });
@@ -204,7 +206,7 @@ export class LiveInspectorSession implements SidebandTarget {
     if (this.closed) return;
     if (wasLive && this.reconnects < 3) {
       this.reconnects++;
-      this.send({ type: "status", mode: "connecting", reason: `live session closed (${reason || "timeout"}) — reconnecting` });
+      this.send({ type: "status", mode: "connecting", reason: `live session closed (${reason || "timeout"}), reconnecting` });
       setTimeout(() => void this.connect(), 400 * this.reconnects);
     } else this.degrade(`Live session closed: ${reason}`);
   }
@@ -217,7 +219,7 @@ export class LiveInspectorSession implements SidebandTarget {
       }
     }
     if (sc?.inputTranscription?.text) this.send({ type: "transcript", role: "user", text: sc.inputTranscription.text });
-    if (sc?.outputTranscription?.text) this.send({ type: "transcript", role: "model", text: sc.outputTranscription.text });
+    if (sc?.outputTranscription?.text) this.send({ type: "transcript", role: "model", text: noDash(sc.outputTranscription.text) });
     if (sc?.interrupted) this.send({ type: "interrupted" });
     if (sc?.turnComplete) this.send({ type: "turn_complete" });
     if (m.toolCall?.functionCalls?.length) await this.onToolCalls(m.toolCall.functionCalls);
@@ -315,7 +317,7 @@ export class LiveInspectorSession implements SidebandTarget {
             this.send({ type: "transcript", role: "model", text: r.say });
           } catch (e: any) {
             await engine.logEvent(this.inspectionId, "tool_failed", "local-intent", null, { text, error: String(e?.message ?? e) }, "needs_review");
-            this.send({ type: "speak", text: "That didn't save — flagged for review." });
+            this.send({ type: "speak", text: "That didn't save. Flagged for review." });
           }
         }
         break;
