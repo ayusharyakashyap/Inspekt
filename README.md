@@ -83,16 +83,14 @@ Hydrogen is the default for all five tasks; if an assessment fails on Hydrogen i
 
 ## Measured latencies
 
-The Studio telemetry bar measures each leg live:
+Measured on the deployed Cloud Run service (`asia-southeast1`, Firestore + GCS, one warm instance) by the smoke test. The Studio's **Demo** menu shows the same legs live:
 
-| Leg | How it's measured |
-|---|---|
-| Live Tool | tool call received → write + response |
-| Vision | photo stored → structured assessment written |
-| Earbud Steering | Ops tap → `/walk` ack (first Live audio chunk, or Web Speech `onstart`) |
-| Decision tx | transaction commit |
-
-> Before submitting, run the demo on Cloud Run with a key and copy the real numbers from the telemetry bar into this table.
+| Leg | How it's measured | Cloud Run |
+|---|---|---|
+| Vision | photo stored → structured assessment written (`gemini-4-hydrogen`, low thinking) | ~7 s (4–5 s locally) |
+| Earbud Steering | Ops tap → `/walk` ack (first Live audio chunk, or Web Speech `onstart`) | ~0.1 s |
+| Record | "Generate record" → HTML saved (Gemini narrative + code-computed figures) | ~6 s |
+| Live Tool | tool call received → write + response | shown live in the Demo menu |
 
 ## Run it
 
@@ -133,17 +131,38 @@ Sample photos are generated locally (`npm run build:samples`), so the demo never
 
 ## 3-minute stage script
 
-**0:00 – The problem (20s).** *"Every time a home changes hands (a renovation handover, a new tenant, a move), someone walks the rooms and writes down what's wrong. It ends up as 200 photos in a WhatsApp group, and an argument later: 'that was already there.' Inspekt turns that walk into a proof record."* Show the Studio: worker phone, Ops console and client portal in sync.
+**Before you start:** reset the demo data (see *Resetting the demo* below), log in as **Demo Judge** on the laptop, press **Pair a phone** and scan the QR code. Allow the mic and camera, and put in one earbud. Every spoken step also has a scripted button in the Studio's **Demo** menu, in case voice misbehaves on stage.
 
-**0:20 – Hands-free walk (40s, #14-22).** Pair the phone with the QR code and put in earbuds. *"Entering Kitchen. Soft-close hinges flush, sockets tested."* You hear "Logged." and the client's Kitchen bar moves. *"Dining pendant wire is capped."* You hear *"Already noted on Waiver W-01, skipping"*. **Point out that Ops got no alarm.** Turn on **Live Eyes** at the countertop (or press *Snag: 4mm quartz gap*). Gemini speaks first: *"Hold on, I see a gap along that silicone line."* The Ops card fills in with severity, the CONQUAS clause, a bounding box, the 5s clip and the **SHA-256 of each file**.
+**0:00 – The problem (20s).** *"Every time a home changes hands (a renovation handover, a new tenant, a move), someone walks the rooms and writes down what's wrong. It ends up as photos in a WhatsApp group, and an argument later: 'that was already there.' Inspekt turns that walk into a proof record."* Point at the three panes: worker phone, Ops console and client portal, all live.
 
-**1:00 – Ops decides, worker hears (25s).** On Ops, type a cost (*"Ops sets costs, never the AI"*), pick a crew chip, and tap **Fix On-Site Now**. About a second later the inspector hears it in their earbuds; the Earbud Steering pill shows the ms. Tap again: *"Already decided, not re-announced."*
+**0:20 – Hands-free walk (40s, #14-22).** On the phone, press **Start**. *"Entering Kitchen. Hinges flush, sockets tested."* You hear "Logged." and the client's Kitchen bar moves. *"Dining pendant wire is capped."* You hear *"Already noted on Waiver W-01, skipping."* **Point out that Ops got no alarm:** it's a signed waiver. Press **Camera** and point at the backsplash (or Demo menu → *Snag: 4mm quartz gap + photo*). Gemini speaks first: *"Hold on, I see a gap along that silicone line."* About 5 seconds later the Ops card fills in: severity, the CONQUAS clause, the marked area on the photo, the 5s clip and the **photo fingerprint**.
 
-**1:25 – Client concern (25s).** Press *Client: kitchen tap drips* (or type it on the client pane with a photo). On Ops it arrives with a triage chip, **New issue**, and a drafted reply, marked *"Ops only"*. Edit a word, tap **Log as snag**: it becomes a finding with the client's photo and **the same hash**. On the client pane, comment on the quartz gap: *"I don't agree this is minor."*
+**1:00 – Ops decides, the worker hears (25s).** On the Ops card, type a cost (*"Costs are set by Ops, never by the AI"*), pick a crew and press **Fix On-Site Now**. The earbud announces it about a second later. Press it again: it isn't announced twice.
 
-**1:50 – Move-out against move-in (40s).** Switch the Studio to **Move-out · The Arden**. Press *Pre-existing: chipped tile*: skipped, it's MI-001 on the move-in record. Press *New damage: wardrobe peel*: **NEW SINCE BASELINE**, because the move-in recorded MR-01 as passing (a text-only basis, so medium confidence at most). Press *Claimed worse: tile chip*: compared photo to photo with the move-in. Press *No baseline: bedroom 2 wall scuffs*: the worker is told *"No move-in record covers this. Take a wide shot and a close-up."* and the verdict is **no baseline, a judgment call**, never "new". *"It never assigns liability; Ops decides."*
+**1:25 – Client concern (25s).** Demo menu → *Client: kitchen tap drips (new issue)* (or type it on the client pane with a photo). On Ops it arrives with *"Looks like: new issue · only you see this"* and a suggested reply. Edit a word, then press **Log as snag**: it becomes a finding carrying the client's photo with **the same fingerprint**. On the client pane, comment on the quartz gap: *"I don't agree this is minor."*
 
-**2:30 – Sign and record (30s).** Back on #14-22: the worker taps **Finish & sign off**, then the client signs with a note, *"Subject to SN-001 being fixed."* The statement reads *"Signing does not waive any open item."* Tap **Generate Renovation Handover & Defect Liability Record**; it is ready in a few seconds. Open the print view: the findings register with hashes, the client concerns and replies, and the three signatures, each with what was open when they signed. *"From walkthrough to a signed proof record in one loop, on Google Cloud in asia-southeast1."*
+**1:50 – Move-out against move-in (40s).** Switch the inspection picker to **Move-out · The Arden** and use the Demo menu:
+- *Pre-existing: chipped tile*: skipped, it's MI-001 on the move-in record.
+- *New damage: wardrobe peel*: **New since the earlier inspection**, because the move-in recorded the wardrobe (MR-01) as passing. Text-only basis, so medium confidence at most.
+- *Claimed worse: tile chip vs move-in photo*: compared photo to photo with MI-001.
+- *No baseline: bedroom 2 wall scuffs*: the worker is told *"No move-in record covers this. Take a wide shot and a close-up."* The verdict is **Not covered by the earlier inspection**, never "new". *"It states what the record shows. It never decides who pays; Ops does."*
+
+**2:30 – Sign and record (30s).** Back on #14-22: on the phone press **Finish and sign off**, then sign on the client pane with a note, *"Subject to SN-001 being fixed."* Point at the statement: *"Signing does not waive any open item or concern."* Press **Generate record**; it's ready in about 6 seconds. Open it: the findings with photo fingerprints, the client concerns and replies, and the signatures, each with what was open when it was signed. *"From walkthrough to a signed proof record, on Google Cloud in asia-southeast1."*
+
+If time is short, cut the client concern before the move-out comparison: the comparison is what sets Inspekt apart.
+
+## Resetting the demo
+
+Running the smoke test or rehearsing changes the demo data (findings, concerns, signatures). To restore the seeded state:
+
+- **One inspection:** in the Studio (logged in as Demo Judge), pick it in the inspection picker and press **Reset**. Reset the ones the demo touches: **#14-22**, **Move-out · The Arden** and **Unpack · Tan family**. The move-in and pre-pack records are only read, never changed.
+- **Everything at once** (admin only):
+
+```bash
+BASE=https://<your-service>.run.app
+curl -s -c /tmp/inspekt.jar -H 'content-type: application/json' -d '{"userId":"judge"}' "$BASE/api/auth/demo-login" >/dev/null
+curl -s -b /tmp/inspekt.jar -X POST "$BASE/api/demo/reset"
+```
 
 ---
 
